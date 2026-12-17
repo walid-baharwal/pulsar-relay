@@ -155,6 +155,12 @@ class Setup(unittest.TestCase):
         self.path.write_text(json.dumps(cfg))
         self.cmd("check", code=1)
 
+    def test_private_google_identity(self):
+        self.cmd(*self.args, "--self-user", "users/all", code=1)
+        self.cmd(*self.args, "--self-user", "users/123")
+        self.assertEqual(read_config(self.path)["sources"]["gchat"]["self_user"], "users/123")
+        self.assertNotIn("users/123", self.cmd("settings"))
+
     def test_selected_google_chats_and_settings(self):
         self.discover.return_value += [
             Conversation("spaces/b", "Sam", "DIRECT_MESSAGE"),

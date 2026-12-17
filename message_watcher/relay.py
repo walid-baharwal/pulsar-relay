@@ -127,6 +127,10 @@ def source_config(a):
         provider=a.source,
         interval=a.interval or ("5m" if a.source == "github" else "2m"),
     )
+    if a.self_user is not None:
+        if a.source != "gchat" or not re.fullmatch(r"users/[0-9]+", a.self_user):
+            raise ConfigError("--self-user requires a Google Chat users/<numeric ID>.")
+        cfg["self_user"] = a.self_user
     if a.source == "github":
         if a.dm or a.group or a.mentions_only:
             raise ConfigError("Use GitHub event preferences for GitHub.")
@@ -406,6 +410,10 @@ def main(argv=None):
     for opt in ("org", "repo", "pr", "team"):
         p.add_argument("--" + opt, action="append")
     p.add_argument("--event", choices=sorted(FEATURES), action="append")
+    p.add_argument(
+        "--self-user",
+        help="Verified users/<numeric ID> if Google Chat returns no subject",
+    )
     p.add_argument("--space", action="append")
     p.add_argument("--dms", action="store_true")
     p.add_argument(

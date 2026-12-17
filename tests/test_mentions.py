@@ -2,10 +2,59 @@ from contextlib import closing
 from unittest import TestCase
 from unittest.mock import patch
 
+from message_watcher.config import ConfigError
 from message_watcher.sources import build_source
 
 
 class MentionTests(TestCase):
+    @patch("message_watcher.providers.gchat.McpStdioClient")
+    def test_missing_subject_rejects_filters_and_mismatched_identity(self, client):
+        for subject, extra in [
+            (None, {}),
+            (None, {"mentions_only": True, "ignore_own": False}),
+            ("8", {"self_user": "users/7"}),
+        ]:
+            call = client.return_value.call_tool
+            call.reset_mock()
+            call.return_value = {"subject": subject}
+            with closing(
+                build_source(dict(provider="gchat", mcp_command=["test"], **extra))
+            ) as src:
+                with self.assertRaises(ConfigError):
+                    src.read_page("spaces/a", None)
+                call.assert_called_once_with("authenticated_account", {})
+
+    @patch("message_watcher.providers.gchat.McpStdioClient")
+    def test_missing_subject_uses_verified_self_user(self, client):
+        call = client.return_value.call_tool
+        call.side_effect = [
+            {"spaces": [dict(name="spaces/a", spaceType="DIRECT_MESSAGE")]},
+            {"subject": None},
+            {
+                "messages": [
+                    dict(name="spaces/a/messages/1", sender={"name": "users/7"}),
+                    dict(name="spaces/a/messages/2", sender={"name": "users/8"}),
+                ]
+            },
+        ]
+        with closing(
+            build_source(
+                dict(
+                    provider="gchat",
+                    mcp_command=["test"],
+                    include_dms=True,
+                    self_user="users/7",
+                    mentions_only=True,
+                )
+            )
+        ) as src:
+            src.list_conversations()
+            self.assertEqual(
+                [m.ignored for m in src.read_page("spaces/a", None).messages],
+                [True, False],
+            )
+            self.assertEqual(call.call_count, 3)
+
     @patch("message_watcher.providers.gchat.McpStdioClient")
     def test_google_personal_annotations_and_dm(self, client):
         def row(uid):

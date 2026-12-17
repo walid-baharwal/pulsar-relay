@@ -6,6 +6,7 @@ import time
 from datetime import datetime, timedelta
 from typing import Sequence
 
+from ..config import ConfigError
 from ..core import Conversation, Message, MessagePage
 from ..mcp import McpStdioClient, _codex_mcp_transport
 
@@ -26,6 +27,7 @@ class GChatMcpSource:
         refresh_seconds: int = 0,
         digest: bool = False,
         mentions_only: bool = False,
+        self_user: str | None = None,
     ) -> None:
         command, cwd = (
             (list(mcp_command), None)
@@ -39,6 +41,7 @@ class GChatMcpSource:
         self.include_dms = include_dms
         self.digest = digest
         self.mentions_only = mentions_only
+        self.self_user = self_user
         self._dm_ids = set()
         self.ignore_own = ignore_own
         self.refresh_seconds = refresh_seconds
@@ -88,8 +91,28 @@ class GChatMcpSource:
             or (c.kind == "SPACE" and c.label.casefold() in self.internal_names)
         ]
         self._dm_ids = {c.id for c in self._selected if c.kind == "DIRECT_MESSAGE"}
+        if getattr(self, "ignore_own", False) or (
+            getattr(self, "mentions_only", False)
+            and len(self._dm_ids) < len(self._selected)
+        ):
+            self._identity()
         self._expires = time.monotonic() + getattr(self, "refresh_seconds", 0)
         return self._selected
+
+    def _identity(self):
+        if not getattr(self, "_self_id", None):
+            subject = self.client.call_tool("authenticated_account", {}).get("subject")
+            resolved = f"users/{subject}" if subject else None
+            if resolved and self.self_user and resolved != self.self_user:
+                raise ConfigError(
+                    "Google Chat account differs from the configured self_user."
+                )
+            self._self_id = resolved or self.self_user
+            if not self._self_id:
+                raise ConfigError(
+                    "Missing Google Chat identity. Configure a verified self_user or --self-user before filtering."
+                )
+        return self._self_id
 
     def read_page(self, conversation_id: str, page_token: str | None) -> MessagePage:
         return self._read(conversation_id, page_token, {})
@@ -112,11 +135,7 @@ class GChatMcpSource:
             and conversation_id not in self._dm_ids
         )
         ignore_own = getattr(self, "ignore_own", False)
-        if (ignore_own or mentions) and not getattr(self, "_self_id", None):
-            subject = self.client.call_tool("authenticated_account", {}).get("subject")
-            self._self_id = f"users/{subject}" if subject else None
-        if mentions and not self._self_id:
-            raise RuntimeError("Mention filtering requires the Google account subject")
+        own = self._identity() if ignore_own or mentions else None
         result = self.client.call_tool(
             "read_messages",
             {
@@ -126,7 +145,6 @@ class GChatMcpSource:
                 **filters,
             },
         )
-        own = getattr(self, "_self_id", None)
         messages = [
             Message(
                 m["name"].rsplit("/", 1)[-1],
@@ -161,6 +179,7 @@ def build_google(config, *, digest):
     return GChatMcpSource(
         digest=digest,
         mentions_only=config.get("mentions_only", False),
+        self_user=config.get("self_user"),
         mcp_command=config.get("mcp_command", []),
         internal_space_names=config.get(
             "spaces", config.get("internal_space_names", [])

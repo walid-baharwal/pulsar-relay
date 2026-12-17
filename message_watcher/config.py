@@ -135,6 +135,14 @@ def validate(config: dict) -> None:
             validate_connection(src)
             if not src.get("channels"):
                 raise ConfigError("Select at least one ClickUp channel.")
+        if "self_user" in src and (
+            src["provider"] not in ("gchat", "google_chat")
+            or not isinstance(src["self_user"], str)
+            or not re.fullmatch(r"users/[0-9]+", src["self_user"])
+        ):
+            raise ConfigError(
+                "Use a verified Google Chat users/<numeric ID> for self_user."
+            )
         if "mentions_only" in src and src["provider"] == "github":
             raise ConfigError("Use GitHub event preferences for GitHub mentions.")
         for key in ("include_dms", "ignore_own", "mentions_only"):

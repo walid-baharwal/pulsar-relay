@@ -37,7 +37,7 @@ pulsar-relay interval gchat 10m --route team
 
 **Cost.** Pulsar refreshes the visible conversation inventory periodically. Only selected feeds are polled for messages. Two feeds at five minutes cost about 24 message reads per hour before extra pages, retries and discovery. Mention filtering runs locally on the same reads. Filtered messages advance the cursor without creating alerts or entering digests. Use distinct non-overlapping routes for different policies.
 
-**Detection.** The default delivers all new messages except your own. With `mentions_only: true`, Google Chat requires [user mention annotations](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces.messages) matching the account subject. ClickUp MCP requires a personal Markdown mention such as `[@Sam](#user_mention#123)` with the signed-in user's ID. Plain names and broadcasts do not qualify. Copied mention markup may also match. A bridge that strips mention metadata can miss alerts. ClickUp REST rejects this option to avoid extra per-message lookups.
+**Detection.** The default delivers all new messages except your own. With `mentions_only: true`, Google Chat requires [user mention annotations](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces.messages) matching the account identity. ClickUp MCP requires a personal Markdown mention such as `[@Sam](#user_mention#123)` with the signed-in user's ID. Plain names and broadcasts do not qualify. Copied mention markup may also match. A bridge that strips mention metadata can miss alerts. ClickUp REST rejects this option to avoid extra per-message lookups.
 
 **Settings.** `pulsar-relay settings` shows configured routes locally without provider calls or private labels. Use `interval clickup 10m --route client` or the equivalent provider command to change a JSON route's interval. Restart the chat process after changes. Interval changes preserve cursors. Changing source selection or mention policy changes the stored scope. Reconcile pending deliveries first, then take a new silent baseline. Review any gap during cutover separately.
 
@@ -67,7 +67,9 @@ The server must implement these read tools, returning objects as structured cont
 | --- | --- |
 | `list_conversations(page_size, page_token)` | Google Chat `spaces` and optional `nextPageToken` |
 | `read_messages(space, page_size, page_token, after?)` | Newest first, RFC 3339 exclusive lower bound, Google Chat `messages` and optional `nextPageToken` |
-| `authenticated_account()` | Google subject in `subject` to filter the user's own messages. Set `ignore_own: false` if unsupported. A missing subject leaves all senders visible. |
+| `authenticated_account()` | Returns the Google account ID in `subject`. If empty, identity filters require a verified `self_user`. |
+
+**Missing Google account ID.** Some OAuth grants return an empty subject even when Chat reads succeed. Use `--self-user users/123456789` during setup or set `self_user` on the private Google Chat source. Replace the example with the signed-in user's verified numeric Chat resource from a trusted directory. Never infer it from names, conversation order or message text. Pulsar still calls `authenticated_account` and rejects a conflicting subject. If neither identity is available, the default self-filter stops before reading messages. Disabling it with `ignore_own: false` allows self-alerts and does not remove the identity requirement for shared-chat mentions. Changing the source requires a new silent baseline after reconciling pending deliveries.
 
 When checking a custom server, verify space resource names, `spaceType`, `displayName` and the `singleUserBotDm` flag for DM selection. Messages need stable resource names and `createTime`. Check `sender.name` against the account subject for self-filtering and check `sender.displayName` and `text` for digests.
 
