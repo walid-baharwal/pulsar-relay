@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
-from message_watcher.github_api import (
+from message_watcher.providers.github_api import (
     GitHubAPI,
     GitHubError,
     GitHubThrottle,
@@ -16,9 +16,10 @@ from message_watcher.github_api import (
     plan,
     graphql,
 )
-from message_watcher.github import GitHubSource, GitHubWatcher
+from message_watcher.providers.github import GitHubSource, GitHubWatcher
 from message_watcher.state import StateStore
-from message_watcher.relay import main, operate, database
+from message_watcher.relay import main
+from message_watcher.runtime import operate, database
 from message_watcher.core import DeliveryUncertain, PendingReconciliation
 from message_watcher.config import read_config
 
@@ -82,9 +83,9 @@ class GitHubTests(unittest.TestCase):
         self.source = GitHubSource(self.cfg, digest=True)
         self.dest = Mock()
         self.w = GitHubWatcher(self.source, self.dest, self.state, digest=True)
-        self.api = self.enterContext(patch("message_watcher.github_api.graphql"))
+        self.api = self.enterContext(patch("message_watcher.providers.github_api.graphql"))
         self.clock = self.enterContext(
-            patch("message_watcher.github.time.time", return_value=NOW)
+            patch("message_watcher.providers.github.time.time", return_value=NOW)
         )
 
     def tick(self, **data):
@@ -276,7 +277,7 @@ class GitHubTests(unittest.TestCase):
             self.tick(direct=page(pr(timelineItems=history(request("x")))))
         self.dest.notify_batch.assert_called_once()
 
-    @patch("message_watcher.github_api.subprocess.run")
+    @patch("message_watcher.providers.github_api.subprocess.run")
     def test_gh_cli(self, run):
         run.return_value = Mock(returncode=0, stdout=json.dumps({"data": result()}))
         graphql("query{viewer{login}}")

@@ -104,6 +104,18 @@ The first baseline records the starting position without sending old messages. C
 - **Failures.** An uncertain delivery pauses the affected conversation until you reconcile it. Follow [recovery instructions](SETUP.md#5-run-and-recover) before retrying. Preserve state if a saved cursor disappears.
 - **Existing installations.** Routes without a digest setting retain counts only. The legacy `message_watcher.cli` and `watcher.example.json` use separate configuration and cursors. Reconcile messages at cutover before retiring the old watcher.
 
+## Where the code lives
+
+| To work on | Start here |
+| --- | --- |
+| A message source | [providers/](message_watcher/providers/) contains Google Chat, ClickUp and GitHub. [sources.py](message_watcher/sources.py) registers each reader and its polling loop. |
+| GitHub event detection | [github.py](message_watcher/providers/github.py) compares snapshots. [github_api.py](message_watcher/providers/github_api.py) builds and pages read-only queries. |
+| Setup and commands | [relay.py](message_watcher/relay.py) parses commands, discovers conversations and saves preferences. |
+| Scheduling and retries | [runtime.py](message_watcher/runtime.py) runs routes. [wake.py](message_watcher/wake.py) handles optional wake signals. |
+| Delivery and storage | [core.py](message_watcher/core.py) batches changes. [state.py](message_watcher/state.py) stores cursors and delivery records. [destinations.py](message_watcher/destinations.py) sends notifications. |
+
+The original [cli.py](message_watcher/cli.py) and [adapters.py](message_watcher/adapters.py) remain for compatibility. Add new sources under `providers/`, register them in `sources.py` and include setup, validation and offline tests.
+
 ## Development
 
 Run from the source checkout with the virtual environment active.

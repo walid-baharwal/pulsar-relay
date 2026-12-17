@@ -15,7 +15,7 @@ class SourceTests(unittest.TestCase):
             build_source({"provider": "gchat", "include_dms": "false"})
 
     def test_google_selection_and_overlap(self):
-        with patch("message_watcher.adapters.McpStdioClient") as client:
+        with patch("message_watcher.providers.gchat.McpStdioClient") as client:
             cfg = dict(provider="google_chat", spaces=["News"], mcp_command=["chat-server"])
             source = build_source(cfg)
             client.assert_called_once_with(["chat-server"], cwd=None)
@@ -89,7 +89,7 @@ class SourceTests(unittest.TestCase):
         self.assertNotIn("private", repr(posts))
 
     @patch.dict(os.environ, CLICKUP_TOKEN="fake-token")
-    @patch("message_watcher.sources.HTTPSConnection")
+    @patch("message_watcher.providers.clickup.HTTPSConnection")
     def test_clickup_throttle_and_no_redirect(self, conn):
         response = conn.return_value.getresponse.return_value
         response.status = 429
@@ -98,7 +98,7 @@ class SourceTests(unittest.TestCase):
             discover_workspaces({})
         self.assertEqual(rate.exception.retry_after, 75)
         response.headers = {"X-RateLimit-Reset": "180"}
-        with patch("message_watcher.sources.time.time", return_value=100):
+        with patch("message_watcher.providers.clickup.time.time", return_value=100):
             with self.assertRaises(SourceRateLimit) as rate:
                 discover_workspaces({})
             self.assertEqual(rate.exception.retry_after, 80)

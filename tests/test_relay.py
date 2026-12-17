@@ -8,7 +8,7 @@ import tempfile
 import threading
 import unittest
 from unittest.mock import patch, Mock
-from message_watcher import relay
+from message_watcher import relay, runtime
 from message_watcher.config import ConfigError, seconds, read_config
 from message_watcher.core import Conversation, Message, MessagePage
 from message_watcher.wake import listener
@@ -49,7 +49,8 @@ class Setup(unittest.TestCase):
             ("make_destination", self.dest),
             ("codex_threads", [("Agent", "abc")]),
         ):
-            p = patch.object(relay, name, return_value=value)
+            target = runtime if name in ("build_source","make_destination") else relay
+            p = patch.object(target, name, return_value=value)
             setattr(self, name, p.start())
             self.addCleanup(p.stop)
 
@@ -212,12 +213,12 @@ class Setup(unittest.TestCase):
 
     def test_timing(self):
         route = {"active_hours": "21:30-06:00", "idle_interval": "10m"}
-        self.assertTrue(relay.active(route, "01:00"))
-        self.assertFalse(relay.active(route, "06:00"))
+        self.assertTrue(runtime.active(route, "01:00"))
+        self.assertFalse(runtime.active(route, "06:00"))
         src = {"interval": "2m"}
-        self.assertEqual(relay.delay(src, route, True, 0, 0), 600)
-        self.assertEqual(relay.delay(src, route, False, 0, 0), 120)
-        self.assertEqual(relay.delay(src, route, False, 1, 800), 800)
+        self.assertEqual(runtime.delay(src, route, True, 0, 0), 600)
+        self.assertEqual(runtime.delay(src, route, False, 0, 0), 120)
+        self.assertEqual(runtime.delay(src, route, False, 1, 800), 800)
 
     @patch.dict(os.environ, {"TEST_KEY": "a" * 32})
     def test_wakes(self):

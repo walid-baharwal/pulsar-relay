@@ -54,6 +54,12 @@ class NotificationAdapter(Protocol):
         """Return only after the notification is durably accepted."""
 
 
+class SourceRateLimit(RuntimeError):
+    def __init__(self, retry_after: int = 60) -> None:
+        self.retry_after = retry_after
+        super().__init__("Source rate limit reached")
+
+
 class WatcherError(RuntimeError):
     pass
 

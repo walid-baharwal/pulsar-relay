@@ -126,7 +126,7 @@ def validate(config: dict) -> None:
         ) and src["provider"] in ("gchat", "google_chat"):
             raise ConfigError("Select a space or enable DMs.")
         if src["provider"] == "github":
-            from .github import validate_source
+            from .providers.github import validate_source
 
             validate_source(src)
         if src["provider"] == "clickup" and not src.get("channels"):

@@ -6,8 +6,8 @@ import json
 import re
 import time
 
-from .config import ConfigError
-from .core import Alert, DeliveryLoop, Message, PendingReconciliation
+from ..config import ConfigError
+from ..core import Alert, DeliveryLoop, Message, PendingReconciliation
 from .github_api import (
     GitHubAPI,
     GitHubError,

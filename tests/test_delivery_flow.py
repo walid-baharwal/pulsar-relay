@@ -224,16 +224,16 @@ class DeliveryFlow(unittest.TestCase):
 
 class Scheduling(unittest.TestCase):
     def test_uncertain_or_missing_cursor_does_not_slow_other_chats(self):
-        from message_watcher.relay import operate
+        from message_watcher.runtime import operate
         from message_watcher.core import CursorNotFound, DeliveryUncertain
         from message_watcher.state import StateStore
         from unittest.mock import Mock
 
         with (
             tempfile.TemporaryDirectory() as d,
-            patch("message_watcher.relay.build_source") as build,
-            patch("message_watcher.relay.build_watcher") as watch,
-            patch("message_watcher.relay.emit"),
+            patch("message_watcher.runtime.build_source") as build,
+            patch("message_watcher.runtime.build_watcher") as watch,
+            patch("message_watcher.runtime.emit"),
         ):
             db = Path(d) / "test.db"
             with StateStore(db) as state:
@@ -265,16 +265,16 @@ class Scheduling(unittest.TestCase):
             stop.wait.assert_not_called()
 
     def test_provider_cooldown_still_blocks_wakes(self):
-        from message_watcher.relay import operate
+        from message_watcher.runtime import operate
         from message_watcher.sources import SourceRateLimit
         from message_watcher.state import StateStore
         from unittest.mock import Mock
 
         with (
             tempfile.TemporaryDirectory() as d,
-            patch("message_watcher.relay.build_source") as build,
-            patch("message_watcher.relay.build_watcher") as watch,
-            patch("message_watcher.relay.emit"),
+            patch("message_watcher.runtime.build_source") as build,
+            patch("message_watcher.runtime.build_watcher") as watch,
+            patch("message_watcher.runtime.emit"),
         ):
             db = Path(d) / "test.db"
             with StateStore(db) as state:

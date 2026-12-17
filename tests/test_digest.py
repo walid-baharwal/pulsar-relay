@@ -96,7 +96,7 @@ class DigestTests(unittest.TestCase):
         self.assertEqual(event["omitted"], 1)
         self.assertEqual(len(event["messages"]), 1)
 
-    @patch("message_watcher.adapters.McpStdioClient")
+    @patch("message_watcher.providers.gchat.McpStdioClient")
     def test_google(self, mcp):
         source = build_source(
             dict(provider="gchat", mcp_command=["stub"], ignore_own=False), digest=True

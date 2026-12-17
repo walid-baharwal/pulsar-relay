@@ -13,8 +13,9 @@ dependencies = ["PyYAML>=6.0.1"]
 [project.scripts]
 pulsar-relay = "message_watcher.relay:main"
 
-[tool.setuptools]
-packages = ["message_watcher"]
+[tool.setuptools.packages.find]
+include = ["message_watcher", "message_watcher.*"]
+namespaces = false
 
 [project.urls]
 Repository = "https://github.com/walid-baharwal/pulsar-relay"
