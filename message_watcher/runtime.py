@@ -19,6 +19,7 @@ from .core import (
     WatcherError,
 )
 from .destinations import make_destination
+from .providers.clickup import uses_mcp
 from .providers.github import DEFAULT
 from .sources import (
     build_source,
@@ -127,7 +128,7 @@ def operate(cmd, name, src, dest, route, db, a, stop, wake, shared):
                 raise ConfigError("No matching uncertain event.")
             emit(route=name, resolved=True)
             return
-        if src["provider"] == "clickup":
+        if src["provider"] == "clickup" and not uses_mcp(src):
             require_env(src.get("token_env", "CLICKUP_TOKEN"))
         if cmd == "run":
             for key in ("url_env", "token_env"):

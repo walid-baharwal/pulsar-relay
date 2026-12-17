@@ -1,4 +1,4 @@
-"""ClickUp Chat REST discovery, channel messages and thread replies."""
+"""ClickUp Chat REST and MCP discovery, channel messages and thread replies."""
 
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from http.client import HTTPException, HTTPSConnection
 from urllib.parse import urlencode
 
+from ..config import ConfigError
+from ..mcp import McpStdioClient, _codex_mcp_transport
 from ..core import Conversation, Message, MessagePage, SourceRateLimit
 
 
@@ -56,6 +58,7 @@ class ClickUpSource:
         self._names = {}
         self._expires = 0.0
         self._self_id = None
+        self._dm_ids = set()
 
     def _get(self, path, **params):
         token = os.environ.get(self.config.get("token_env", "CLICKUP_TOKEN"))
@@ -91,7 +94,7 @@ class ClickUpSource:
                         ]
         return [Conversation(_id(w["id"]), w["name"], "WORKSPACE") for w in teams]
 
-    def _chat(self, path, token=None, *, limit=50):
+    def _chat(self, key, token=None, *, resource=None, limit=50):
         if self._workspace is None:
             key = self.config.get("workspace")
             options = self.workspaces()
@@ -99,6 +102,11 @@ class ClickUpSource:
                 self._workspace = options[0].id
             else:
                 self._workspace = _select(options, key, "workspace").id
+        path = "channels"
+        if key == "messages":
+            path = f"channels/{_id(resource)}/messages"
+        elif key == "replies":
+            path = f"messages/{_id(resource)}/replies"
         result = self._get(
             f"v3/workspaces/{self._workspace}/chat/{path}",
             limit=limit,
@@ -119,7 +127,10 @@ class ClickUpSource:
             rows, token = self._chat("channels", token, limit=100)
             for row in rows:
                 key = _id(row["id"])
-                found[key] = Conversation(key, row.get("name") or key, "CHANNEL")
+                kind = {"DM": "DIRECT_MESSAGE", "GROUP_DM": "GROUP_CHAT"}.get(
+                    row.get("type"), "CHANNEL"
+                )
+                found[key] = Conversation(key, row.get("name") or key, kind)
             if not token:
                 return list(found.values())
         raise RuntimeError("ClickUp channel inventory incomplete")
@@ -131,6 +142,7 @@ class ClickUpSource:
         channels = [
             _select(inventory, key, "channel") for key in self.config["channels"]
         ]
+        self._dm_ids = {c.id for c in channels if c.kind == "DIRECT_MESSAGE"}
         selected = {c.id: c for c in channels}
         for key in self.config.get("threads", []):
             channel, _, parent = key.partition("/")
@@ -143,16 +155,23 @@ class ClickUpSource:
         self._expires = time.monotonic() + self.config.get("refresh_seconds", 900)
         return self._selected
 
+    def _user_id(self):
+        return _id(self._get("v2/user")["user"]["id"])
+
     def read_page(self, conversation_id, page_token):
-        if self.config.get("ignore_own", True) and self._self_id is None:
-            self._self_id = _id(self._get("v2/user")["user"]["id"])
-        channel, sep, parent = conversation_id.partition("/")
-        path = (
-            f"messages/{_id(parent)}/replies"
-            if sep
-            else f"channels/{_id(channel)}/messages"
+        ignore_own = self.config.get("ignore_own", True)
+        mentions = (
+            self.config.get("mentions_only", False)
+            and conversation_id.partition("/")[0] not in self._dm_ids
         )
-        rows, token = self._chat(path, page_token)
+        if (ignore_own or mentions) and self._self_id is None:
+            self._self_id = self._user_id()
+        channel, sep, parent = conversation_id.partition("/")
+        rows, token = self._chat(
+            "replies" if sep else "messages",
+            page_token,
+            resource=parent if sep else channel,
+        )
         messages = []
         for row in rows:
             if "parent_channel" in row and str(row["parent_channel"]) != channel:
@@ -163,7 +182,16 @@ class ClickUpSource:
                 Message(
                     _id(row["id"]),
                     str(row["date"]),
-                    str(row.get("user_id")) == self._self_id,
+                    (ignore_own and str(row.get("user_id")) == self._self_id)
+                    or (
+                        mentions
+                        and not re.search(
+                            r"\[@[^\]\n]+\]\(#user_mention#"
+                            + re.escape(self._self_id)
+                            + r"\)",
+                            row["content"],
+                        )
+                    ),
                     str(
                         self._names.get((self._workspace, str(row.get("user_id"))))
                         or row.get("user_id")
@@ -181,18 +209,121 @@ class ClickUpSource:
         pass
 
 
+def uses_mcp(config):
+    return "mcp_server" in config or "mcp_command" in config
+
+
+def validate_connection(config):
+    if not uses_mcp(config):
+        if config.get("mentions_only"):
+            raise ConfigError("ClickUp mention filtering requires MCP.")
+        return
+    if "token_env" in config or ("mcp_server" in config and "mcp_command" in config):
+        raise ConfigError("Choose one ClickUp connection method.")
+    if "mcp_server" in config and (
+        not isinstance(config["mcp_server"], str)
+        or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", config["mcp_server"])
+    ):
+        raise ConfigError("Invalid ClickUp MCP registration.")
+    if "mcp_command" in config:
+        cmd = config["mcp_command"]
+        if (
+            not isinstance(cmd, list)
+            or not cmd
+            or not all(isinstance(x, str) and x for x in cmd)
+        ):
+            raise ConfigError("Use a nonempty MCP command argument list.")
+    if not re.fullmatch(r"[0-9]+", str(config.get("workspace"))):
+        raise ConfigError("ClickUp MCP needs the workspace number from a ClickUp link.")
+
+
+class ClickUpMcpSource(ClickUpSource):
+    """Use the official ClickUp MCP tool contract. Never fall back to REST."""
+
+    def __init__(self, config, *, digest=False):
+        super().__init__(config, digest=digest)
+        validate_connection(config)
+        self._workspace = str(config["workspace"])
+        command, cwd = (
+            (config["mcp_command"], None)
+            if "mcp_command" in config
+            else _codex_mcp_transport(config["mcp_server"])
+        )
+        self.client = McpStdioClient(command, cwd=cwd)
+
+    def close(self):
+        self.client.close()
+
+    def _call(self, tool, **args):
+        args["workspace_id"] = self._workspace
+        return self.client.call_tool("clickup_get_" + tool, args)
+
+    def workspaces(self):
+        raise ConfigError("Select the MCP workspace using a ClickUp link.")
+
+    def _user_id(self):
+        return _id(self._call("user")["id"])
+
+    def _chat(self, key, token=None, *, resource=None, limit=50):
+        args = {"limit": limit}
+        if token:
+            args["cursor"] = token
+        if key == "channels":
+            tool = "chat_channels"
+        elif key == "messages":
+            tool = "chat_channel_messages"
+            args["channel_id"] = _id(resource)
+        else:
+            tool = "chat_message_replies"
+            args["message_id"] = _id(resource)
+        result = self._call(tool, **args)
+        rows = result.get(key)
+        cursor = result.get("next_cursor")
+        if (
+            not isinstance(rows, list)
+            or type(result.get("has_more")) is not bool
+            or result["has_more"] != bool(cursor)
+            or (
+                cursor is not None
+                and (not isinstance(cursor, str) or cursor == token or not rows)
+            )
+        ):
+            raise RuntimeError("Incomplete ClickUp MCP page")
+        if key != "channels":
+            for row in rows:
+                _id(row["user_id"])
+                _id(row["id"])
+                if type(row["date"]) is not int or (
+                    self.digest and not isinstance(row.get("content"), str)
+                ):
+                    raise RuntimeError("Invalid ClickUp MCP message")
+        return rows, cursor
+
+
+def build_clickup(config, *, digest=False):
+    return (ClickUpMcpSource if uses_mcp(config) else ClickUpSource)(
+        config, digest=digest
+    )
+
+
 def discover_workspaces(config: dict) -> list[Conversation]:
+    if uses_mcp(config):
+        raise ConfigError("Select the MCP workspace using a ClickUp link.")
     return ClickUpSource(config).workspaces()
 
 
 def discover_threads(config: dict) -> list[Conversation]:
     """Selectable recent parents, even before the first reply. Never expose bodies."""
-    source = ClickUpSource(config)
+    with closing(build_clickup(config)) as source:
+        return thread_options(source, source.list_conversations())
+
+
+def thread_options(source, channels):
     found = []
-    for channel in source.list_conversations():
-        if channel.kind != "CHANNEL":
+    for channel in channels:
+        if channel.kind == "THREAD":
             continue
-        rows, _ = source._chat(f"channels/{channel.id}/messages")
+        rows, _ = source._chat("messages", resource=channel.id)
         for row in rows:
             key = _id(row["id"])
             stamp = datetime.fromtimestamp(row["date"] / 1000, timezone.utc)

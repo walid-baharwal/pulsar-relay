@@ -4,7 +4,7 @@ from contextlib import closing
 
 from .core import Conversation, Watcher
 from .core import SourceRateLimit as SourceRateLimit
-from .providers.clickup import ClickUpSource
+from .providers.clickup import ClickUpSource as ClickUpSource, build_clickup
 from .providers.clickup import discover_threads as discover_threads
 from .providers.clickup import discover_workspaces as discover_workspaces
 from .providers.gchat import GChatMcpSource as GChatMcpSource
@@ -15,7 +15,7 @@ from .providers.github import GitHubSource, GitHubWatcher
 PROVIDERS = {
     "gchat": (build_google, Watcher),
     "google_chat": (build_google, Watcher),
-    "clickup": (ClickUpSource, Watcher),
+    "clickup": (build_clickup, Watcher),
     "github": (GitHubSource, GitHubWatcher),
 }
 
@@ -26,7 +26,7 @@ def build_watcher(source, notifier, state, **options):
 
 
 def build_source(config: dict, *, digest=False):
-    for name in ("include_dms", "ignore_own"):
+    for name in ("include_dms", "ignore_own", "mentions_only"):
         if name in config and not isinstance(config[name], bool):
             raise ValueError(f"{name} must be a boolean")
     for name in (

@@ -155,6 +155,39 @@ class Setup(unittest.TestCase):
         self.path.write_text(json.dumps(cfg))
         self.cmd("check", code=1)
 
+    def test_selected_google_chats_and_settings(self):
+        self.discover.return_value += [
+            Conversation("spaces/b", "Sam", "DIRECT_MESSAGE"),
+            Conversation("spaces/c", "Others", "DIRECT_MESSAGE"),
+            Conversation("spaces/d", "Team", "GROUP_CHAT"),
+        ]
+        self.cmd(*self.args, "--dm", "https://chat.google.com/chat/u/0/dm/b",
+                 "--group", "Team", "--mentions-only")
+        cfg = read_config(self.path)["sources"]["gchat"]
+        self.assertEqual(cfg["include_space_ids"], ["spaces/a", "spaces/b", "spaces/d"])
+        self.assertFalse(cfg["include_dms"])
+        self.cmd("interval", "gchat", "6m")
+        settings = json.loads(self.cmd("settings"))
+        self.assertEqual((settings["selected"], settings["interval"], settings["shared"]),
+                         (3, "6m", "mentions"))
+        self.assertNotIn("Sam", str(settings))
+
+    @patch.object(relay, "build_clickup")
+    def test_private_clickup_links(self, source):
+        source.return_value.discover.return_value = [
+            Conversation("d1", "d1", "DIRECT_MESSAGE"),
+            Conversation("d2", "d2", "DIRECT_MESSAGE"),
+            Conversation("g1", "g1", "GROUP_CHAT"),
+        ]
+        args = ["setup", "--source", "clickup", "--workspace", "42",
+                "--mcp-server", "clickup", "--destination", "desktop", "--mentions-only"]
+        self.cmd(*args, "--dm", "https://app.clickup.com/41/chat/r/d1", code=1)
+        self.cmd(*args, "--dm", "https://app.clickup.com/42/chat/r/g1", code=1)
+        self.cmd(*args, "--dm", "https://app.clickup.com/42/chat/r/d1",
+                 "--group", "https://app.clickup.com/42/chat/r/g1")
+        self.assertEqual(read_config(self.path)["sources"]["clickup"]["channels"], ["d1","g1"])
+        source.return_value.read_page.assert_not_called()
+
     def test_ambiguous(self):
         self.discover.return_value *= 2
         self.cmd(*self.args, code=1)
@@ -177,16 +210,17 @@ class Setup(unittest.TestCase):
     )
     @patch.object(
         relay,
-        "discover_threads",
+        "thread_options",
         return_value=[Conversation("abc/1234", "post", "THREAD")],
     )
-    def test_add(self, *_):
+    @patch.object(relay, "build_clickup")
+    def test_add(self, source, *_):
         self.cmd(*self.args)
         previous = self.path.read_bytes()
         self.cmd(*self.args, code=1)
         self.cmd(*self.args, "--add", code=1)
         self.assertEqual(previous, self.path.read_bytes())
-        self.discover.return_value = [Conversation("abc", "General", "CHANNEL")]
+        source.return_value.discover.return_value = [Conversation("abc", "General", "CHANNEL")]
         self.cmd(
             "setup",
             "--add",

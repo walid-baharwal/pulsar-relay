@@ -129,9 +129,15 @@ def validate(config: dict) -> None:
             from .providers.github import validate_source
 
             validate_source(src)
-        if src["provider"] == "clickup" and not src.get("channels"):
-            raise ConfigError("Select at least one ClickUp channel.")
-        for key in ("include_dms", "ignore_own"):
+        if src["provider"] == "clickup":
+            from .providers.clickup import validate_connection
+
+            validate_connection(src)
+            if not src.get("channels"):
+                raise ConfigError("Select at least one ClickUp channel.")
+        if "mentions_only" in src and src["provider"] == "github":
+            raise ConfigError("Use GitHub event preferences for GitHub mentions.")
+        for key in ("include_dms", "ignore_own", "mentions_only"):
             if key in src and type(src[key]) is not bool:
                 raise ConfigError(f"{key} must be true or false.")
         for key in (

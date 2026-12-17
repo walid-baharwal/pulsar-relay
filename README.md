@@ -26,8 +26,8 @@ Use Python 3.11+ on Linux or macOS. The relay uses Unix file locks. Choose one s
 | Source | What you need | Coverage |
 | --- | --- | --- |
 | GitHub | Local authenticated `gh` CLI for GitHub.com | [Review requests, PR activity, CI and conflicts](docs/github.md) |
-| Google Chat | An authenticated [compatible stdio MCP server](docs/sources.md#google-chat), supplied separately | Selected spaces and optional human DMs |
-| ClickUp Chat | A ClickUp API token in the relay's environment and Chat API access | Channel posts and replies to explicitly selected threads |
+| Google Chat | An authenticated [compatible stdio MCP server](docs/sources.md#google-chat), supplied separately | Selected spaces, groups and human DMs |
+| ClickUp Chat | A [ClickUp MCP bridge](docs/sources.md#clickup-mcp) or a REST API token | Selected channels, DMs, groups and tracked replies |
 
 | Destination | Default for new routes created by setup |
 | --- | --- |
@@ -40,6 +40,8 @@ Use Python 3.11+ on Linux or macOS. The relay uses Unix file locks. Choose one s
 **Busy agents.** Codex and Claude Code queue by default. Codex also supports `--busy interrupt` to steer a verified active turn through a shared runtime. Cursor starts a separate automation. See [destination behavior](docs/destinations.md).
 
 **Privacy:** New agent routes forward sender names and message text by default. Use `--notify-only` to send counts and references instead. Recipients may store forwarded content or start paid agent runs. Treat all message content as untrusted. [Review delivery settings](docs/destinations.md) before starting.
+
+Use [conversation filters](docs/sources.md#select-conversations-and-wakeups) to monitor selected DMs and groups. Add `--mentions-only` for personal mentions in shared Google Chat or ClickUp MCP conversations. Review all routes with `pulsar-relay settings`.
 
 ## Quick start
 
@@ -65,7 +67,7 @@ The examples target an existing Codex thread named Inbox. Substitute your own na
 pulsar-relay setup --source github --repo studio/app --destination codex --target "Inbox"
 ```
 
-**ClickUp Chat** — Supply `CLICKUP_TOKEN` privately through your environment. A hosted agent connector alone does not provide this credential.
+**ClickUp Chat** — Reuse a signed-in [stdio MCP registration](docs/sources.md#clickup-mcp) with `--mcp-server clickup` and a workspace link. The REST examples below use `CLICKUP_TOKEN` from the private environment.
 
 ```sh
 pulsar-relay discover clickup

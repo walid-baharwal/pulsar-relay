@@ -2,98 +2,12 @@
 
 from __future__ import annotations
 
-import json
-import shutil
-import subprocess
 import time
 from datetime import datetime, timedelta
-from typing import Any, Sequence
+from typing import Sequence
 
-from .. import __version__
-from ..core import Conversation, Message, MessagePage, SourceRateLimit
-from ..rpc import JsonRpcProcess, RpcError
-
-
-def _codex_mcp_transport(server: str) -> tuple[list[str], str | None]:
-    codex = shutil.which("codex")
-    if not codex:
-        raise RuntimeError(
-            "codex CLI is required to load configured MCP transport metadata"
-        )
-    try:
-        output = subprocess.run(
-            [codex, "mcp", "get", server, "--json"],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=10,
-        ).stdout
-        config = json.loads(output)
-    except Exception:
-        raise RuntimeError(
-            f"Could not read the configured {server} MCP transport"
-        ) from None
-    if not config.get("enabled"):
-        raise RuntimeError(f"The configured {server} MCP server is disabled")
-    transport = config.get("transport") or {}
-    if transport.get("type") != "stdio":
-        raise RuntimeError(f"The configured {server} MCP server is not stdio")
-    command = transport.get("command")
-    args = transport.get("args") or []
-    cwd = transport.get("cwd")
-    if not isinstance(command, str) or not all(isinstance(x, str) for x in args):
-        raise RuntimeError(f"The configured {server} MCP command is invalid")
-    # Environment values are deliberately not read or copied. The GChat server loads its
-    # OAuth grant from the operating system Secret Service.
-    return [command, *args], cwd if isinstance(cwd, str) else None
-
-
-class McpStdioClient:
-    def __init__(self, command: Sequence[str], *, cwd: str | None = None) -> None:
-        self.rpc = JsonRpcProcess(command, cwd=cwd)
-        try:
-            response = self.rpc.request(
-                "initialize",
-                {
-                    "protocolVersion": "2025-11-25",
-                    "capabilities": {},
-                    "clientInfo": {"name": "pulsar-relay", "version": __version__},
-                },
-                timeout=15,
-            )
-            version = response.get("protocolVersion", "2025-11-25")
-            self.rpc.notify("notifications/initialized", {})
-            self.protocol_version = version
-        except Exception:
-            self.rpc.close()
-            raise RuntimeError("Google Chat MCP initialization failed") from None
-
-    def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        try:
-            result = self.rpc.request(
-                "tools/call", {"name": name, "arguments": arguments}, timeout=90
-            )
-        except RpcError:
-            raise RuntimeError(f"Google Chat MCP call failed: {name}") from None
-        if result.get("isError"):
-            if "HTTP 429" in str(result.get("content")):
-                raise SourceRateLimit()
-            raise RuntimeError(f"Google Chat MCP call failed: {name}")
-        structured = result.get("structuredContent")
-        if isinstance(structured, dict):
-            return structured
-        for block in result.get("content", []):
-            if block.get("type") == "text":
-                try:
-                    parsed = json.loads(block["text"])
-                    if isinstance(parsed, dict):
-                        return parsed
-                except (ValueError, TypeError):
-                    continue
-        raise RuntimeError(f"Invalid Google Chat MCP result: {name}")
-
-    def close(self) -> None:
-        self.rpc.close()
+from ..core import Conversation, Message, MessagePage
+from ..mcp import McpStdioClient, _codex_mcp_transport
 
 
 class GChatMcpSource:
@@ -111,6 +25,7 @@ class GChatMcpSource:
         ignore_own: bool = False,
         refresh_seconds: int = 0,
         digest: bool = False,
+        mentions_only: bool = False,
     ) -> None:
         command, cwd = (
             (list(mcp_command), None)
@@ -123,6 +38,8 @@ class GChatMcpSource:
         self.max_conversation_pages = max_conversation_pages
         self.include_dms = include_dms
         self.digest = digest
+        self.mentions_only = mentions_only
+        self._dm_ids = set()
         self.ignore_own = ignore_own
         self.refresh_seconds = refresh_seconds
         self._expires = 0.0
@@ -170,6 +87,7 @@ class GChatMcpSource:
             or (c.kind == "DIRECT_MESSAGE" and getattr(self, "include_dms", True))
             or (c.kind == "SPACE" and c.label.casefold() in self.internal_names)
         ]
+        self._dm_ids = {c.id for c in self._selected if c.kind == "DIRECT_MESSAGE"}
         self._expires = time.monotonic() + getattr(self, "refresh_seconds", 0)
         return self._selected
 
@@ -189,9 +107,16 @@ class GChatMcpSource:
     def _read(
         self, conversation_id: str, page_token: str | None, filters: dict
     ) -> MessagePage:
-        if getattr(self, "ignore_own", False) and not hasattr(self, "_self_id"):
+        mentions = (
+            getattr(self, "mentions_only", False)
+            and conversation_id not in self._dm_ids
+        )
+        ignore_own = getattr(self, "ignore_own", False)
+        if (ignore_own or mentions) and not getattr(self, "_self_id", None):
             subject = self.client.call_tool("authenticated_account", {}).get("subject")
             self._self_id = f"users/{subject}" if subject else None
+        if mentions and not self._self_id:
+            raise RuntimeError("Mention filtering requires the Google account subject")
         result = self.client.call_tool(
             "read_messages",
             {
@@ -206,7 +131,15 @@ class GChatMcpSource:
             Message(
                 m["name"].rsplit("/", 1)[-1],
                 m.get("createTime", ""),
-                bool(own and m.get("sender", {}).get("name") == own),
+                bool(ignore_own and own and m.get("sender", {}).get("name") == own)
+                or (
+                    mentions
+                    and not any(
+                        a.get("type") == "USER_MENTION"
+                        and a.get("userMention", {}).get("user", {}).get("name") == own
+                        for a in m.get("annotations", [])
+                    )
+                ),
                 (
                     m.get("sender", {}).get("displayName")
                     or m.get("sender", {}).get("name")
@@ -227,6 +160,7 @@ class GChatMcpSource:
 def build_google(config, *, digest):
     return GChatMcpSource(
         digest=digest,
+        mentions_only=config.get("mentions_only", False),
         mcp_command=config.get("mcp_command", []),
         internal_space_names=config.get(
             "spaces", config.get("internal_space_names", [])

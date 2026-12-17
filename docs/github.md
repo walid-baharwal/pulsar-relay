@@ -15,6 +15,8 @@ pulsar-relay baseline --route github
 pulsar-relay status --route github
 ```
 
+`pulsar-relay discover github` lists features offline. For private repositories verify the service account can read the selected repository with `gh repo view OWNER/REPO --json nameWithOwner`. Check [environment overrides](https://cli.github.com/manual/gh_help_environment) such as `GH_TOKEN` and `GITHUB_TOKEN` if the account differs. Keep authentication output private.
+
 Replace the sample repository and chat name. For an existing JSON configuration add `--add` to setup. If GitHub CLI is not authenticated, sign in using `gh auth login --hostname github.com`. Use a new route and baseline for a different account. A detected account change stops that poll before delivery.
 
 By default the first snapshot silently records current requests. The first and repeated direct review requests are the only enabled categories. A new request on an old PR qualifies. An ordinary PR comment does not create a review request. Run `pulsar-relay run --route github` when ready. To monitor all configured routes together use a single `pulsar-relay run` process.

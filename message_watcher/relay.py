@@ -3,7 +3,9 @@
 import argparse
 import json
 import os
+import re
 import sys
+from contextlib import closing
 import time
 from pathlib import Path
 
@@ -17,9 +19,10 @@ from .config import (
     seconds,
     select,
 )
+from .providers.clickup import build_clickup, thread_options, uses_mcp
 from .providers.github import DEFAULT, FEATURES
 from .runtime import emit, require_env, run_routes
-from .sources import discover, discover_threads, discover_workspaces
+from .sources import discover, discover_workspaces
 
 
 def options(items):
@@ -32,12 +35,101 @@ def pick(items, names, kind):
     )
 
 
+def clickup_connection(a, cfg):
+    if a.mcp_server is None and a.mcp_command is None:
+        cfg["token_env"] = a.token_env or "CLICKUP_TOKEN"
+        require_env(cfg["token_env"])
+        return False
+    if a.mcp_command is not None:
+        cfg["mcp_command"] = a.mcp_command
+    else:
+        cfg["mcp_server"] = a.mcp_server
+    match = re.fullmatch(
+        r"(?:https://app(?:-cdn)?[.]clickup[.]com/)?([0-9]+)(?:/.*)?", a.workspace or ""
+    )
+    if not match:
+        raise ConfigError(
+            "Use --workspace with a ClickUp workspace link or number for MCP."
+        )
+    cfg["workspace"] = match[1]
+    return True
+
+
+def private_chat(items, value, cfg):
+    if cfg["provider"] == "clickup":
+        match = re.fullmatch(
+            r"https://app(?:-cdn)?[.]clickup[.]com/([0-9]+)/chat/r/([a-zA-Z0-9_-]+)(?:[/?#].*)?",
+            value,
+        )
+        if match and match[1] != str(cfg["workspace"]):
+            raise ConfigError("The ClickUp link belongs to another workspace.")
+        key = match[2] if match else None
+    else:
+        match = re.fullmatch(
+            r"https://(?:chat[.]google[.]com/(?:chat/)?(?:u/[0-9]+/)?|mail[.]google[.]com/(?:chat|mail)/u/[0-9]+/(?:#chat/)?)(?:dm|space|room)/([a-zA-Z0-9_-]+)(?:[/?#].*)?",
+            value,
+        )
+        key = "spaces/" + match[1] if match else None
+    if key:
+        if any(c.id == key for c in items):
+            return key
+        raise ConfigError("Conversation link is unavailable or has a different type.")
+    return select(options(items), value, "conversation")[1]
+
+
+def selected_chats(items, a, public_kind, names, cfg):
+    chosen = []
+    for kind, requested in [
+        (public_kind, names),
+        ("DIRECT_MESSAGE", a.dm),
+        ("GROUP_CHAT", a.group),
+    ]:
+        if requested or (
+            kind == public_kind and not (a.dm or a.group or getattr(a, "dms", False))
+        ):
+            matches = [c for c in items if c.kind == kind]
+            if kind == public_kind:
+                chosen.extend(pick(matches, requested, kind.lower()))
+            else:
+                chosen.extend(private_chat(matches, value, cfg) for value in requested)
+    return list(dict.fromkeys(chosen))
+
+
+def private_choices(items):
+    return dict(
+        direct_messages=[c.label for c in items if c.kind == "DIRECT_MESSAGE"],
+        groups=[c.label for c in items if c.kind == "GROUP_CHAT"],
+    )
+
+
+def clickup_channels(a, cfg, *, setup=False):
+    with closing(build_clickup(cfg)) as source:
+        channels = source.discover()
+        if not setup and not (a.channel or a.dm or a.group):
+            emit(
+                channels=[c.label for c in channels if c.kind == "CHANNEL"],
+                **(private_choices(channels) if a.show_private else {}),
+            )
+            return
+        cfg["channels"] = selected_chats(channels, a, "CHANNEL", a.channel, cfg)
+        if not setup or a.thread:
+            threads = thread_options(
+                source, [c for c in channels if c.id in cfg["channels"]]
+            )
+            if setup:
+                cfg["threads"] = pick(threads, a.thread, "thread")
+            else:
+                emit(threads=[c.label for c in threads])
+
+
 def source_config(a):
     cfg = dict(
         provider=a.source,
         interval=a.interval or ("5m" if a.source == "github" else "2m"),
     )
     if a.source == "github":
+        if a.dm or a.group or a.mentions_only:
+            raise ConfigError("Use GitHub event preferences for GitHub.")
         if a.space or a.channel or a.dms or a.workspace or a.thread or a.mcp_command:
             raise ConfigError("Use --org, --repo or --pr for GitHub.")
         cfg.update(
@@ -50,6 +142,8 @@ def source_config(a):
         return cfg
     if any((a.event, a.team, a.repo, a.org, a.pr)):
         raise ConfigError("GitHub options require --source github.")
+    if a.mentions_only:
+        cfg["mentions_only"] = True
     seconds(cfg["interval"])
     if a.source == "gchat":
         if a.mcp_command:
@@ -57,25 +151,30 @@ def source_config(a):
         if a.workspace or a.channel or a.thread:
             raise ConfigError("Use --space or --dms for Google Chat.")
         cfg.update(
-            mcp_server=a.mcp_server, include_dms=a.dms, spaces=[], include_space_ids=[]
+            mcp_server=a.mcp_server or "gchat",
+            include_dms=a.dms,
+            spaces=[],
+            include_space_ids=[],
         )
-        if a.space or not a.dms:
-            spaces = [c for c in discover(cfg) if c.kind == "SPACE"]
-            cfg["include_space_ids"] = pick(spaces, a.space, "space")
+        if a.dm and a.dms:
+            raise ConfigError("Choose individual --dm entries or all --dms.")
+        if a.space or a.group or not a.dms:
+            cfg["include_space_ids"] = selected_chats(
+                discover(cfg), a, "SPACE", a.space, cfg
+            )
     else:
         if a.space or a.dms:
             raise ConfigError("Use --channel for ClickUp.")
-        require_env(a.token_env)
-        cfg["token_env"] = a.token_env
-        workspaces = options(discover_workspaces(cfg))
-        cfg["workspace"] = (
-            workspaces[0]
-            if len(workspaces) == 1 and not a.workspace
-            else select(workspaces, a.workspace, "workspace")
-        )[1]
-        cfg["channels"] = pick(discover(cfg), a.channel, "channel")
-        if a.thread:
-            cfg["threads"] = pick(discover_threads(cfg), a.thread, "thread")
+        if not clickup_connection(a, cfg):
+            if a.mentions_only:
+                raise ConfigError("ClickUp mention filtering requires MCP.")
+            workspaces = options(discover_workspaces(cfg))
+            cfg["workspace"] = (
+                workspaces[0]
+                if len(workspaces) == 1 and not a.workspace
+                else select(workspaces, a.workspace, "workspace")
+            )[1]
+        clickup_channels(a, cfg, setup=True)
     return cfg
 
 
@@ -149,21 +248,41 @@ def preferences(path, a):
             n: r
             for n, r in cfg["routes"].items()
             if (not a.route or n == a.route)
-            and cfg["sources"][r["source"]]["provider"] == "github"
+            and (
+                a.command == "settings"
+                or cfg["sources"][r["source"]]["provider"]
+                == getattr(a, "provider", "github")
+            )
         }
         if not matches:
-            raise ConfigError("No matching GitHub route.")
+            raise ConfigError("No matching route.")
         if a.command == "settings":
             for n, r in matches.items():
                 src = cfg["sources"][r["source"]]
-                emit(
-                    route=n,
-                    interval=src["interval"],
-                    features=src.get("features", DEFAULT),
+                fields = dict(
+                    provider=src["provider"],
+                    destination=cfg["destinations"][r["destination"]]["provider"],
+                    mode="digest" if r.get("digest") else "counts",
                 )
+                if src["provider"] == "github":
+                    fields["features"] = src.get("features", DEFAULT)
+                else:
+                    fields.update(
+                        connection="rest"
+                        if src["provider"] == "clickup" and not uses_mcp(src)
+                        else "mcp",
+                        shared="mentions" if src.get("mentions_only") else "all",
+                        selected=sum(
+                            len(src.get(key, []))
+                            for key in ("spaces", "include_space_ids", "channels")
+                        ),
+                        threads=len(src.get("threads", [])),
+                        all_dms=src.get("include_dms", False),
+                    )
+                emit(route=n, interval=src["interval"], **fields)
             return 0
         if len(matches) != 1:
-            raise ConfigError("Choose one GitHub route with --route.")
+            raise ConfigError("Choose one route with --route.")
         name, r = next(iter(matches.items()))
         if path.suffix in (".yaml", ".yml") or path.is_symlink():
             raise ConfigError(
@@ -189,7 +308,13 @@ def preferences(path, a):
         save_new(tmp, cfg)
         os.replace(tmp, path)
         emit(
-            route=name, features=src.get("features", DEFAULT), interval=src["interval"]
+            route=name,
+            interval=src["interval"],
+            **(
+                {"features": src.get("features", DEFAULT)}
+                if src["provider"] == "github"
+                else {}
+            ),
         )
         return 0
 
@@ -202,31 +327,26 @@ def execute(a):
     if a.command == "discover":
         cfg = {
             "provider": a.source,
-            "mcp_server": a.mcp_server,
+            "mcp_server": a.mcp_server or "gchat",
             "mcp_command": a.mcp_command or [],
-            "token_env": a.token_env,
         }
         if a.source == "clickup":
-            require_env(a.token_env)
-        if a.source == "codex":
+            cfg = {"provider": "clickup"}
+            if not clickup_connection(a, cfg):
+                choices = discover_workspaces(cfg)
+                if not a.workspace:
+                    emit(workspaces=[c.label for c in choices])
+                    return 0
+                cfg["workspace"] = select(options(choices), a.workspace, "workspace")[1]
+            clickup_channels(a, cfg)
+        elif a.source == "codex":
             emit(chats=[n for n, _ in codex_threads()])
-        elif a.source == "clickup" and not a.workspace:
-            emit(workspaces=[c.label for c in discover_workspaces(cfg)])
-        elif a.source == "clickup":
-            cfg["workspace"] = select(
-                options(discover_workspaces(cfg)), a.workspace, "workspace"
-            )[1]
-            channels = discover(cfg)
-            if a.channel:
-                cfg["channels"] = pick(channels, a.channel, "channel")
-                emit(threads=[c.label for c in discover_threads(cfg)])
-            else:
-                emit(channels=[c.label for c in channels])
         else:
             items = discover(cfg)
             emit(
                 spaces=[c.label for c in items if c.kind == "SPACE"],
                 dms=sum(c.kind == "DIRECT_MESSAGE" for c in items),
+                **(private_choices(items) if a.show_private else {}),
             )
         return 0
     if a.command == "setup":
@@ -238,14 +358,34 @@ def execute(a):
     return run_routes(a, path)
 
 
+def command_args(raw):
+    args = json.loads(raw)
+    if (
+        not isinstance(args, list)
+        or not args
+        or not all(isinstance(x, str) and x for x in args)
+    ):
+        raise argparse.ArgumentTypeError("Use a nonempty MCP argument list.")
+    return args
+
+
 def connection(p):
+    p.add_argument(
+        "--dm", action="append", help="One visible direct conversation (repeatable)"
+    )
+    p.add_argument(
+        "--group", action="append", help="One visible group chat (repeatable)"
+    )
     p.add_argument("--workspace")
     p.add_argument("--channel", action="append")
-    p.add_argument("--mcp-server", default="gchat")
-    p.add_argument(
-        "--mcp-command", type=json.loads, help="Trusted stdio argument vector as JSON"
+    method = p.add_mutually_exclusive_group()
+    method.add_argument("--mcp-server", help="Use a registered stdio MCP server")
+    method.add_argument(
+        "--mcp-command", type=command_args, help="Trusted stdio argument vector as JSON"
     )
-    p.add_argument("--token-env", default="CLICKUP_TOKEN")
+    method.add_argument(
+        "--token-env", help="ClickUp REST token variable (default CLICKUP_TOKEN)"
+    )
 
 
 def main(argv=None):
@@ -255,6 +395,9 @@ def main(argv=None):
     d = sub.add_parser("discover", help="List names without sending alerts")
     d.add_argument("source", choices=["codex", "gchat", "clickup", "github"])
     connection(d)
+    d.add_argument(
+        "--show-private", action="store_true", help="List DM and group labels locally"
+    )
     p = sub.add_parser(
         "setup", help="Resolve readable names and save a private configuration"
     )
@@ -265,6 +408,11 @@ def main(argv=None):
     p.add_argument("--event", choices=sorted(FEATURES), action="append")
     p.add_argument("--space", action="append")
     p.add_argument("--dms", action="store_true")
+    p.add_argument(
+        "--mentions-only",
+        action="store_true",
+        help="Only personal mentions in shared chats, all selected direct messages",
+    )
     p.add_argument("--thread", action="append")
     p.add_argument(
         "--destination",
@@ -303,7 +451,7 @@ def main(argv=None):
         if option in ("enable", "disable"):
             subcmd.add_argument("events", nargs="+", metavar="github.EVENT")
         if option == "interval":
-            subcmd.add_argument("provider", choices=["github"])
+            subcmd.add_argument("provider", choices=["github", "clickup", "gchat"])
             subcmd.add_argument("duration")
     for name in ("check", "baseline", "status", "resolve", "run"):
         s = sub.add_parser(name)
