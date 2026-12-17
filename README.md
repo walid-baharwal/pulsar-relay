@@ -47,6 +47,8 @@ Use Python 3.11+ on Linux or macOS. The relay uses Unix file locks. Choose one s
 
 **Privacy:** New agent routes forward sender names and message text by default. Use `--notify-only` to send counts and references instead. Recipients may store forwarded content or start paid agent runs. Treat all message content as untrusted. [Review delivery settings](docs/destinations.md) before starting.
 
+**Different MCP tool names?** Run `pulsar-relay doctor gchat --tools` or `pulsar-relay doctor clickup --tools`. See [bridge setup](docs/sources.md#custom-mcp-bridges) for standalone commands, saved mappings and Claude Code checks.
+
 Use [conversation filters](docs/sources.md#select-conversations-and-wakeups) to monitor selected DMs and groups. Add `--mentions-only` for personal mentions in shared Google Chat or ClickUp MCP conversations. Review all routes with `pulsar-relay settings`.
 
 ## Quick start

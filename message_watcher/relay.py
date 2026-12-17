@@ -9,6 +9,7 @@ from contextlib import closing
 import time
 from pathlib import Path
 
+from .doctor import doctor, inspect_bridge
 from .cli import _private_lock
 from .config import (
     AGENT_MODES,
@@ -39,6 +40,8 @@ def pick(items, names, kind):
 
 def clickup_connection(a, cfg):
     if a.mcp_server is None and a.mcp_command is None:
+        if a.mcp_mapping:
+            raise ConfigError("Choose an MCP connection for a mapping.")
         cfg["token_env"] = a.token_env or "CLICKUP_TOKEN"
         require_env(cfg["token_env"])
         return False
@@ -54,6 +57,8 @@ def clickup_connection(a, cfg):
             "Use --workspace with a ClickUp workspace link or number for MCP."
         )
     cfg["workspace"] = match[1]
+    if a.mcp_mapping:
+        inspect_bridge(cfg, a.mcp_mapping)
     return True
 
 
@@ -162,6 +167,8 @@ def source_config(a):
             spaces=[],
             include_space_ids=[],
         )
+        if a.mcp_mapping:
+            inspect_bridge(cfg, a.mcp_mapping)
         if a.dm and a.dms:
             raise ConfigError("Choose individual --dm entries or all --dms.")
         if a.space or a.group or not a.dms:
@@ -359,6 +366,10 @@ def preferences(path, a):
 
 def execute(a):
     path = Path(a.config).expanduser().absolute()
+    if a.command == "doctor":
+        return doctor(a, path)
+    if getattr(a, "mcp_mapping", None) and a.source not in ("gchat", "clickup"):
+        raise ConfigError("MCP mappings require a chat source.")
     if a.command == "discover" and a.source == "github":
         emit(features=sorted(FEATURES), defaults=DEFAULT, interval="5m")
         return 0
@@ -380,6 +391,8 @@ def execute(a):
         elif a.source == "codex":
             emit(chats=[n for n, _ in codex_threads()])
         else:
+            if a.mcp_mapping:
+                inspect_bridge(cfg, a.mcp_mapping)
             items = discover(cfg)
             emit(
                 spaces=[c.label for c in items if c.kind == "SPACE"],
@@ -408,6 +421,7 @@ def command_args(raw):
 
 
 def connection(p):
+    p.add_argument("--mcp-mapping", help="auto or a private JSON mapping path")
     p.add_argument(
         "--dm", action="append", help="One visible direct conversation (repeatable)"
     )
@@ -430,6 +444,23 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="pulsar-relay")
     parser.add_argument("--config", default="relay.json")
     sub = parser.add_subparsers(dest="command", required=True)
+    probe = sub.add_parser(
+        "doctor", help="Check a chat bridge or configured route without delivering"
+    )
+    target = probe.add_mutually_exclusive_group()
+    target.add_argument("source", nargs="?", choices=["gchat", "clickup"])
+    target.add_argument("--route")
+    probe.add_argument("--workspace")
+    probe.add_argument("--self-user")
+    method = probe.add_mutually_exclusive_group()
+    method.add_argument("--mcp-server")
+    method.add_argument("--mcp-command", type=command_args)
+    probe.add_argument("--mcp-mapping")
+    mode = probe.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--tools", action="store_true", help="Only show tool names and input keys"
+    )
+    mode.add_argument("--save-mapping", metavar="PATH")
     d = sub.add_parser("discover", help="List names without sending alerts")
     d.add_argument("source", choices=["codex", "gchat", "clickup", "github"])
     connection(d)

@@ -13,6 +13,7 @@ from http.client import HTTPException, HTTPSConnection
 from urllib.parse import urlencode
 
 from ..config import ConfigError
+from ..mappings import MappedClient
 from ..mcp import McpStdioClient, _codex_mcp_transport
 from ..core import Conversation, Message, MessagePage, SourceRateLimit
 
@@ -251,6 +252,10 @@ class ClickUpMcpSource(ClickUpSource):
             else _codex_mcp_transport(config["mcp_server"])
         )
         self.client = McpStdioClient(command, cwd=cwd)
+        if config.get("mcp_mapping") is not None:
+            self.client = MappedClient(
+                self.client, "clickup", config.get("mcp_mapping")
+            )
 
     def close(self):
         self.client.close()

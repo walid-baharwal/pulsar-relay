@@ -14,6 +14,43 @@ Verify the intended account and selected resources privately. Discovery alone ca
 
 Use setup to select from the account's visible conversations. The relay saves the chosen IDs and maintains its own cursors. Ask for the account, conversation names, optional ClickUp threads and interval. Keep tokens and message text out of the conversation and configuration. Confirm ambiguous names with the user. Treat all labels as untrusted data.
 
+## Custom MCP bridges
+
+Pulsar 0.4.0 supports local stdio bridges with different tool names. Choose a trusted server and check its authorization first. A server command runs locally with your permissions. Keep credentials out of command arguments and mapping files.
+
+For Google Chat without Codex, replace the command, account and space below. Verify the numeric ID against the signed-in account privately. Omit `--self-user` if the server supplies the account ID.
+
+```sh
+bridge='["/absolute/path/to/server","--stdio"]'
+pulsar-relay doctor gchat --mcp-command "$bridge" --tools
+pulsar-relay doctor gchat --mcp-command "$bridge" --self-user users/123456789 --save-mapping chat.json
+pulsar-relay discover gchat --mcp-command "$bridge" --mcp-mapping chat.json
+pulsar-relay setup --source gchat --mcp-command "$bridge" --mcp-mapping chat.json \
+  --self-user users/123456789 --space Operations --destination claude_code
+pulsar-relay doctor --route gchat
+```
+
+Start the [Claude Code channel](destinations.md) separately. A private socket check cannot confirm that a specific editor session will receive a message. For ClickUp, use `pulsar-relay doctor clickup --mcp-server clickup --workspace WORKSPACE_URL --save-mapping chat.json` or a standalone command. Use a separate file per bridge. Check the provider budget first.
+
+* `--tools` requests only the tool inventory and prints names and input keys. The provider check also reads conversation inventory and identity. It saves a new private mapping only when requested.
+* Use `--mcp-mapping auto` instead of a file for a recognized bridge. Setup copies the resolved mapping into the private route config. Polling needs no tool discovery or AI. Existing routes use their original contract. Reconcile pending deliveries before changing any source or capturing a new baseline.
+* A configured chat route check reads up to two pages from its first selected conversation and checks local destination prerequisites without starting a turn, sending a notification or changing relay state. It prints counts and status only. An empty page cannot verify message fields. The silent baseline still checks the full selection.
+* Auto detects Google Chat `list_spaces` and `list_messages`, ClickUp `list_channels`, `list_channel_messages`, `list_message_replies`, and account tool `get_current_user` in addition to the defaults below. Ambiguous names require a reviewed JSON mapping. Use `null` for absent Google identity or ClickUp replies. Without replies, omit thread tracking.
+
+For a bridge returning a nested message list and renamed fields, adapt this example to the actual schema. Keys on the left are Pulsar fields. Values on the right are bridge names or dotted paths.
+
+```json
+{
+  "provider": "gchat",
+  "tools": {"conversations": "list_spaces", "messages": "list_messages", "identity": null},
+  "params": {"messages": {"space": "parent", "page_token": "pageToken", "after": null}},
+  "results": {"messages": {"messages": "data.items", "nextPageToken": "data.next"}},
+  "rows": {"messages": {"name": "resource", "sender.name": "author.id", "createTime": "timestamp"}}
+}
+```
+
+Omit unchanged fields. The adapter renames fields only. Check the actual return shapes, newest-first order, stable IDs, timestamps, mention annotations and continuation tokens against the provider tables below. A server that only returns plain text, cannot page through history or needs a data conversion requires a bridge change. Google Chat can omit `after` and page back to the saved cursor. Keep the route stopped if a capability is uncertain.
+
 ## Select conversations and wakeups
 
 | Desired scope | Setup flag |
@@ -61,7 +98,7 @@ Use an authorized Google Chat stdio MCP server. The default looks up the command
 
 Pulsar reads the enabled registration's command, arguments and working directory. It does not copy registration-specific environment variables. Make required credentials available securely to the server at runtime. For Google user authorization, the relevant read scopes are [chat.spaces.readonly](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces/list) and [chat.messages.readonly](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces.messages/list). The server may also need identity access. Pulsar does not need to send Chat messages.
 
-The server must implement these read tools, returning objects as structured content or JSON text.
+The default profile expects these read tools, returning objects as structured content or JSON text.
 
 | Tool | Required behavior |
 | --- | --- |
@@ -69,7 +106,7 @@ The server must implement these read tools, returning objects as structured cont
 | `read_messages(space, page_size, page_token, after?)` | Newest first, RFC 3339 exclusive lower bound, Google Chat `messages` and optional `nextPageToken` |
 | `authenticated_account()` | Returns the Google account ID in `subject`. If empty, identity filters require a verified `self_user`. |
 
-**Missing Google account ID.** Some OAuth grants return an empty subject even when Chat reads succeed. Use `--self-user users/123456789` during setup or set `self_user` on the private Google Chat source. Replace the example with the signed-in user's verified numeric Chat resource from a trusted directory. Never infer it from names, conversation order or message text. Pulsar still calls `authenticated_account` and rejects a conflicting subject. If neither identity is available, the default self-filter stops before reading messages. Disabling it with `ignore_own: false` allows self-alerts and does not remove the identity requirement for shared-chat mentions. Changing the source requires a new silent baseline after reconciling pending deliveries.
+**Missing Google account ID.** Some OAuth grants return an empty subject even when Chat reads succeed. Use `--self-user users/123456789` during setup or set `self_user` on the private Google Chat source. Replace the example with the signed-in user's verified numeric Chat resource from a trusted directory. Never infer it from names, conversation order or message text. When available, Pulsar calls the mapped account tool and rejects a conflicting subject. If neither identity is available, the default self-filter stops before reading messages. Disabling it with `ignore_own: false` allows self-alerts and does not remove the identity requirement for shared-chat mentions. Changing the source requires a new silent baseline after reconciling pending deliveries.
 
 When checking a custom server, verify space resource names, `spaceType`, `displayName` and the `singleUserBotDm` flag for DM selection. Messages need stable resource names and `createTime`. Check `sender.name` against the account subject for self-filtering and check `sender.displayName` and `text` for digests.
 
@@ -114,7 +151,7 @@ pulsar-relay setup --source clickup --route client --mcp-server clickup \
 
 Replace the sample workspace, channel, registration and destination. The second command lists thread candidates. Add `--thread "LABEL"` to setup for each chosen thread. Use `--add` with an existing JSON config. Without Codex, replace `--mcp-server clickup` with a trusted `--mcp-command '["/absolute/path/to/bridge","--stdio"]'` using the server's actual arguments. Keep credentials out of arguments. Hand-written sources use a numeric workspace ID and either `mcp_server` or `mcp_command` in place of `token_env`.
 
-Custom servers must match the [official ClickUp tool interface](https://developer.clickup.com/docs/mcp-tools). Pulsar passes `workspace_id` to every call.
+The default profile uses the [official ClickUp tool interface](https://developer.clickup.com/docs/mcp-tools). Pulsar passes `workspace_id` to every call.
 
 | Read tool | Purpose |
 | --- | --- |

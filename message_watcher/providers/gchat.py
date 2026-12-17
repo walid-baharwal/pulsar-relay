@@ -8,6 +8,7 @@ from typing import Sequence
 
 from ..config import ConfigError
 from ..core import Conversation, Message, MessagePage
+from ..mappings import MappedClient
 from ..mcp import McpStdioClient, _codex_mcp_transport
 
 
@@ -28,6 +29,7 @@ class GChatMcpSource:
         digest: bool = False,
         mentions_only: bool = False,
         self_user: str | None = None,
+        mapping=None,
     ) -> None:
         command, cwd = (
             (list(mcp_command), None)
@@ -35,6 +37,8 @@ class GChatMcpSource:
             else _codex_mcp_transport(mcp_server)
         )
         self.client = McpStdioClient(command, cwd=cwd)
+        if mapping is not None:
+            self.client = MappedClient(self.client, "gchat", mapping)
         self.internal_names = {name.casefold() for name in internal_space_names}
         self.include_space_ids = set(include_space_ids)
         self.max_conversation_pages = max_conversation_pages
@@ -102,7 +106,10 @@ class GChatMcpSource:
     def _identity(self):
         if not getattr(self, "_self_id", None):
             subject = self.client.call_tool("authenticated_account", {}).get("subject")
-            resolved = f"users/{subject}" if subject else None
+            self.subject_available = bool(subject)
+            resolved = (
+                "users/" + str(subject).removeprefix("users/") if subject else None
+            )
             if resolved and self.self_user and resolved != self.self_user:
                 raise ConfigError(
                     "Google Chat account differs from the configured self_user."
@@ -180,6 +187,7 @@ def build_google(config, *, digest):
     return GChatMcpSource(
         digest=digest,
         mentions_only=config.get("mentions_only", False),
+        mapping=config.get("mcp_mapping"),
         self_user=config.get("self_user"),
         mcp_command=config.get("mcp_command", []),
         internal_space_names=config.get(

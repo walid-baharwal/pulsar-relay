@@ -283,11 +283,7 @@ class Webhook(Batch):
             else None
         )
 
-    def send(self, data):
-        headers = {
-            "Content-Type": "application/json",
-            "Idempotency-Key": data["event_id"],
-        }
+    def credentials(self):
         try:
             url = urlsplit(os.environ[self.url_env])
             if (
@@ -297,14 +293,25 @@ class Webhook(Batch):
                 or url.fragment
             ):
                 raise ValueError()
+            token = None
             if self.token_env:
                 token = os.environ[self.token_env]
                 if not token.strip() or not token.isprintable():
                     raise ValueError()
-                headers["Authorization"] = "Bearer " + token
-            client = http.client.HTTPSConnection(url.hostname, url.port, timeout=15)
+            url.port  # Validate the port before delivery.
+            return url, token
         except (KeyError, ValueError):
             raise DeliveryRejected("Check webhook environment and HTTPS URL") from None
+
+    def send(self, data):
+        url, token = self.credentials()
+        headers = {
+            "Content-Type": "application/json",
+            "Idempotency-Key": data["event_id"],
+        }
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        client = http.client.HTTPSConnection(url.hostname, url.port, timeout=15)
         try:
             path = (url.path or "/") + ("?" + url.query if url.query else "")
             if self.busy:

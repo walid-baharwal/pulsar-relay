@@ -171,6 +171,24 @@ def validate(config: dict) -> None:
             "cursor",
         ):
             raise ConfigError("Unknown destination or provider.")
+        if "mcp_mapping" in src:
+            from .mappings import validate as validate_mapping
+
+            validate_mapping(src["provider"], src["mcp_mapping"])
+            tools = src["mcp_mapping"]["tools"]
+            if src["provider"] == "clickup":
+                if not (src.get("mcp_server") or src.get("mcp_command")) or (
+                    src.get("threads") and not tools["replies"]
+                ):
+                    raise ConfigError(
+                        "ClickUp mappings need MCP and a replies tool for threads."
+                    )
+            elif (
+                not tools["identity"]
+                and not src.get("self_user")
+                and (src.get("ignore_own", True) or src.get("mentions_only"))
+            ):
+                raise ConfigError("Missing identity tool. Supply verified --self-user.")
         busy_mode(dest)
         validate_handling(route, src["provider"], dest["provider"])
         if "notice_format" in dest and (
