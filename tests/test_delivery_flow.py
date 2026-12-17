@@ -112,22 +112,17 @@ class DeliveryFlow(unittest.TestCase):
                     set(params), {"threadId", "clientUserMessageId", "input"}
                 )
                 prompt = params["input"][0]["text"]
-                event = json.loads(prompt[prompt.index("{") :])["events"][0]
-                self.assertEqual((event["count"], event["latest"]), (3, "4"))
+                self.assertEqual(len(params["clientUserMessageId"]),64)
+                self.assertNotIn(params["clientUserMessageId"],prompt)
+                self.assertIn("No actions authorized",prompt)
                 self.assertNotIn("old private", prompt)
                 self.assertNotIn("own text", prompt)
                 self.assertIn("Do not refetch",prompt)
                 if digest:
-                    self.assertEqual(
-                        event["messages"],
-                        [
-                            {"from": "Sam", "text": "first"},
-                            {"from": "Jo", "text": "مرحبا 👋"},
-                            {"from": "Sam", "text": "last"},
-                        ],
-                    )
+                    self.assertEqual(prompt.splitlines()[1:], ["GChat | Team","Sam: first","Jo: مرحبا 👋","Sam: last"])
+                    self.assertNotIn("spaces/t", prompt)
                 else:
-                    self.assertNotIn("messages", event)
+                    self.assertIn("spaces/t | 3 new | latest 4", prompt)
                     self.assertNotIn("first", prompt)
                 for raw in [log] + [
                     file.read_bytes() for file in root.rglob("*.sqlite3*")
@@ -338,4 +333,4 @@ class Scheduling(unittest.TestCase):
             output = io.StringIO()
             serve(socket, inputs(), output)
             content = json.loads(output.getvalue())["params"]["content"]
-            self.assertEqual(json.loads(content[content.index("{") :]), data)
+            self.assertEqual(content.splitlines()[1:], ["GChat | Sample", "Jo: hello"])

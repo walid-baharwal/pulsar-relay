@@ -35,9 +35,10 @@ def serve(path, stdin, stdout):
                     data = json.loads(raw)
                     if not isinstance(data, dict) or not data.get("events"):
                         continue
-                    emit({"method": "notifications/claude/channel", "params": {"content": prompt(data)}})
+                    style = data.pop("notice_format", "compact")
+                    emit({"method": "notifications/claude/channel", "params": {"content": prompt(data, style)}})
                     client.sendall(b"1")
-                except (ValueError, OSError):
+                except (ValueError, OSError, TypeError, KeyError, AttributeError):
                     continue
 
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:

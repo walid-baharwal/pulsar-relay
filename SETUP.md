@@ -13,7 +13,9 @@ Give this guide to a coding agent that can run local commands. A user can start 
 | User choice | Setup argument | What reaches the agent |
 | --- | --- | --- |
 | Message digest (default for Codex, Claude Code and Cursor) | No flag needed | One batch per route per poll, oldest first within each conversation. Sender names fall back to IDs. |
-| Counts and references | `--notify-only` | Conversation ID, count, latest message ID and event ID. |
+| Counts and references | `--notify-only` | Conversation ID, count and latest message ID. |
+
+Codex and Claude Code default to [compact text](docs/destinations.md#agent-notification-format). If an existing consumer parses JSON, select `--notice-format json` before upgrading. The format setting is separate from whether to include message text.
 
 Confirm the audience and mode before saving, especially for DMs and cloud destinations. Use separate non-overlapping routes for different preferences. Desktop banners support counts only. Generic HTTPS webhooks require explicit `--digest` to forward message text. Running setup with no mode flag for a supported agent selects the digest.
 
@@ -110,7 +112,7 @@ Report only the selected scope, interval, destination, notification mode, baseli
 Run `pulsar-relay run` in the foreground when authorized. Use `--route team` after run, status or baseline to select one route. The process needs a running computer and access to the configured accounts. For unattended operation use a user-approved service manager with the same working directory and private environment. Restart after config changes. Stop with Ctrl+C or SIGTERM when the receiving agent is idle.
 
 * A failed read leaves the affected cursor unchanged. Repeated errors slow polling. Check provider permissions, API quota and network access. A missing cursor needs reconciliation against provider history. Never delete state just to silence the error.
-* For uncertain deliveries check `pulsar-relay status`, stop the affected route and verify the event ID in the receiver. If accepted, use `pulsar-relay resolve --route team EVENT_ID --delivered`. Only when confirmed absent use `pulsar-relay resolve --route team EVENT_ID --retry`. Retry queues it for the next run. If uncertain, leave it paused.
+* For uncertain deliveries check `pulsar-relay status`, stop the affected route and check the receiver's receipt or queue metadata for the corresponding batch. If accepted, use `pulsar-relay resolve --route team EVENT_ID --delivered`. Only when confirmed absent use `pulsar-relay resolve --route team EVENT_ID --retry`. Retry queues it for the next run. If uncertain, leave it paused.
 * Keep the same account behind each configured credential. When switching accounts, use a separate private config and baseline. Preserve old state until pending work is resolved.
 
 ## Report a limitation

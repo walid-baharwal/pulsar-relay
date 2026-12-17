@@ -144,8 +144,9 @@ class StateStore:
         from .core import Alert, Message
 
         rows = self.db.execute(
-            "SELECT event_id,provider,conversation_id,payload,latest_id,latest_created_at "
-            "FROM outbox WHERE status='pending' AND (? IS NULL OR provider=?) ORDER BY rowid",
+            "SELECT o.event_id,o.provider,o.conversation_id,o.payload,o.latest_id,o.latest_created_at,c.kind "
+            "FROM outbox o LEFT JOIN conversations c USING(provider,conversation_id) "
+            "WHERE o.status='pending' AND (? IS NULL OR o.provider=?) ORDER BY o.rowid",
             (provider, provider),
         ).fetchall()
         result = []
@@ -155,6 +156,7 @@ class StateStore:
                 event_id=row["event_id"], provider=row["provider"],
                 conversation_id=row["conversation_id"],
                 conversation_label=payload["conversation_label"],
+                kind=row["kind"] or "",
                 new_message_ids=tuple(payload["new_message_ids"]),
             ), Message(row["latest_id"], row["latest_created_at"])))
         return result

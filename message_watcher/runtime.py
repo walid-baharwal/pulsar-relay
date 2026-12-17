@@ -47,7 +47,7 @@ def database(path, name, src, dest):
             for k, v in src.items()
             if k != "interval" and not (src["provider"] == "github" and k == "features")
         },
-        {k: v for k, v in dest.items() if k != "busy"},
+        {k: v for k, v in dest.items() if k not in ("busy", "notice_format")},
     ]
     digest = hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()[:20]
     return path.parent / ".relay-state" / path.name / (name + "-" + digest + ".sqlite3")
@@ -243,6 +243,10 @@ class LockedDestination:
             self.target.notify_batch(alerts)
 
 
+def _codex_key(dest):
+    return dest["thread_id"], busy_mode(dest), dest.get("notice_format", "compact")
+
+
 def run_routes(a, path):
     cfg = read_config(path)
     routes = cfg["routes"]
@@ -269,7 +273,7 @@ def run_routes(a, path):
     if continuous:
         for _, dest, _, _ in jobs.values():
             if dest["provider"] == "codex":
-                key = (dest["thread_id"], busy_mode(dest))
+                key = _codex_key(dest)
                 if key not in shared:
                     shared[key] = LockedDestination(make_destination(dest))
 
@@ -287,7 +291,7 @@ def run_routes(a, path):
                 a,
                 stop,
                 events[name],
-                shared.get((jobs[name][1].get("thread_id"), busy_mode(jobs[name][1])))
+                shared.get(_codex_key(jobs[name][1]))
                 if jobs[name][1]["provider"] == "codex"
                 else None,
             )

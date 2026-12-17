@@ -39,6 +39,7 @@ class Alert:
     conversation_label: str
     new_message_ids: Sequence[str]
     digest: Sequence[Message] | None = field(default=None, repr=False)
+    kind: str = ''
 
 
 class SourceAdapter(Protocol):

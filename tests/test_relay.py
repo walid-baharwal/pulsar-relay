@@ -127,6 +127,17 @@ class Setup(unittest.TestCase):
         self.path.write_text(json.dumps(cfg))
         self.assertEqual(json.loads(self.cmd("status"))["mode"], "counts")
 
+    def test_notice_format_preserves_state(self):
+        self.cmd(*self.args, "--notice-format", "json", code=1)
+        self.cmd(*self.args[:-1], "codex", "--target", "Agent", "--notice-format", "json")
+        self.cmd("baseline")
+        self.assertEqual(json.loads(self.cmd("settings"))["notice_format"], "json")
+        cfg = read_config(self.path)
+        del cfg["destinations"]["gchat"]["notice_format"]
+        self.path.write_text(json.dumps(cfg))
+        self.assertEqual(json.loads(self.cmd("settings"))["notice_format"], "compact")
+        self.assertTrue(json.loads(self.cmd("status"))["ready"])
+
     def test_policy_keeps_cursor(self):
         self.cmd(*self.args, "--busy", "queue", code=1)
         self.cmd(*self.args[:-1], "codex", "--target", "Agent", "--busy", "queue")

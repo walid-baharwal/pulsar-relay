@@ -109,6 +109,11 @@ def validate(config: dict) -> None:
         ):
             raise ConfigError("Unknown destination or provider.")
         busy_mode(dest)
+        if "notice_format" in dest and (
+            dest["provider"] not in ("codex", "claude_code")
+            or dest["notice_format"] not in ("compact", "json")
+        ):
+            raise ConfigError("Use compact or json notices with Codex or Claude Code.")
         if type(route.get("digest", False)) is not bool:
             raise ConfigError("digest must be true or false.")
         if route.get("digest") and dest["provider"] == "desktop":

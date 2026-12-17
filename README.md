@@ -19,6 +19,8 @@ Suppose three messages arrive in Operations between checks. The agent receives o
 
 The agent can use that text directly and look up missing context only when needed. Pulsar never posts replies to the source chat. Configure the receiving agent's permissions separately.
 
+Codex and Claude Code receive [compact notices](docs/destinations.md#agent-notification-format) by default. Use `--notice-format json` for the previous format. Cursor and webhook payloads are unchanged.
+
 ## Before you install
 
 Use Python 3.11+ on Linux or macOS. The relay uses Unix file locks. Choose one source and one destination.

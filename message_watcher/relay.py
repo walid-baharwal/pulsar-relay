@@ -197,6 +197,10 @@ def setup(path, a):
     elif path.exists():
         raise ConfigError("Config exists. Use setup --add for a new route.")
     dest = {"provider": a.destination}
+    if a.notice_format:
+        if a.destination not in ("codex", "claude_code"):
+            raise ConfigError("--notice-format requires Codex or Claude Code.")
+        dest["notice_format"] = a.notice_format
     if a.busy:
         dest["busy"] = a.busy
     busy_mode(dest)
@@ -268,6 +272,10 @@ def preferences(path, a):
                     destination=cfg["destinations"][r["destination"]]["provider"],
                     mode="digest" if r.get("digest") else "counts",
                 )
+                if fields["destination"] in ("codex", "claude_code"):
+                    fields["notice_format"] = cfg["destinations"][r["destination"]].get(
+                        "notice_format", "compact"
+                    )
                 if src["provider"] == "github":
                     fields["features"] = src.get("features", DEFAULT)
                 else:
@@ -428,6 +436,11 @@ def main(argv=None):
         required=True,
     )
     p.add_argument("--target")
+    p.add_argument(
+        "--notice-format",
+        choices=["compact", "json"],
+        help="Codex or Claude Code notification format (default compact)",
+    )
     p.add_argument(
         "--busy",
         choices=["queue", "interrupt"],

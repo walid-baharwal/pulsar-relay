@@ -45,6 +45,7 @@ class DigestTests(unittest.TestCase):
         self.watch.poll_once()
         self.sink.notify_batch.assert_called_once()
         alerts = self.sink.notify_batch.call_args.args[0]
+        self.assertEqual([a.kind for a in alerts], ["SPACE", "SPACE"])
         x, y = payload(alerts)["events"]
         self.assertEqual(x["count"], 3)
         self.assertEqual(
