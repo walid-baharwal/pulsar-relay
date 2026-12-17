@@ -50,7 +50,7 @@ class McpStdioClient:
             response = self.rpc.request("initialize", {
                 "protocolVersion": "2025-11-25",
                 "capabilities": {},
-                "clientInfo": {"name": "pulsar-relay", "version": "0.2.3"},
+                "clientInfo": {"name": "pulsar-relay", "version": "0.2.4"},
             }, timeout=15)
             version = response.get("protocolVersion", "2025-11-25")
             self.rpc.notify("notifications/initialized", {})

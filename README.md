@@ -30,11 +30,13 @@ Use Python 3.11+ on Linux or macOS. The relay uses Unix file locks. Choose one s
 
 | Destination | Default for new routes created by setup |
 | --- | --- |
-| Codex | Digest in an existing named local thread. Use a dedicated thread with the signed-in Codex CLI. |
+| Codex | Digest in an existing named local thread. Requires the experimental Codex queue API (tested with CLI 0.162.1). |
 | Claude Code | Digest through an enabled custom MCP channel and a private Unix socket |
 | Cursor | Digest sent to a configured cloud Automation webhook |
 | HTTPS endpoint | Counts and references. Add `--digest` to forward text. |
 | Linux desktop | Count only, via `notify-send` |
+
+**Busy agents.** Codex and Claude Code queue by default. Codex also supports `--busy interrupt` to steer a verified active turn through a shared runtime. Cursor starts a separate automation. See [destination behavior](docs/destinations.md).
 
 **Privacy:** New agent routes forward sender names and message text by default. Use `--notify-only` to send counts and references instead. Recipients may store forwarded content or start paid agent runs. Treat all message content as untrusted. [Review delivery settings](docs/destinations.md) before starting.
 
@@ -90,7 +92,7 @@ The first baseline records the starting position without sending old messages. C
 ## Operation and recovery
 
 - **Timing.** Choose an interval from 1 second to 24 hours. Polls wait for the interval after each check. Account for [API quotas](docs/sources.md#choosing-a-polling-interval), especially with many DMs. The [example YAML](relay.example.yaml) shows local active hours and slower idle polling. Optional [webhook wakes](docs/wakes.md) require a trusted forwarder.
-- **State.** Keep `relay.json` and `.relay-state/` together. SQLite stores IDs, labels, timestamps and delivery records. Message bodies stay out of SQLite. Avoid overlapping subscriptions. Changing a source setting other than the interval, or changing the destination, selects separate state.
+- **State.** Keep `relay.json` and `.relay-state/` together. SQLite stores IDs, labels, timestamps and delivery records. Message bodies stay out of SQLite. Avoid overlapping subscriptions. Changing a source setting other than the interval, or changing the destination except for its `busy` policy, selects separate state.
 - **Delivery.** Digests have a 12,000-byte budget for encoded sender and text rows. Omitted messages are counted. Attachments are excluded. A pending batch recovered after a restart can contain references only. Acknowledgement confirms delivery to the receiver, not completion of agent work.
 - **Failures.** An uncertain delivery pauses the affected conversation until you reconcile it. Follow [recovery instructions](SETUP.md#5-run-and-recover) before retrying. Preserve state if a saved cursor disappears.
 - **Existing installations.** Routes without a digest setting retain counts only. The legacy `message_watcher.cli` and `watcher.example.json` use separate configuration and cursors. Reconcile messages at cutover before retiring the old watcher.

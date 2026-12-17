@@ -18,9 +18,15 @@ Run in the signed-in desktop session with `notify-send` available. The banner sh
 {"provider":"codex","thread_id":"EXISTING_THREAD_ID"}
 ```
 
-Have the setup agent identify a dedicated local thread from the chosen chat link or a read-only thread listing. Match the title and account, resolving any ambiguity with the user. Run the relay continuously with the signed-in `codex` binary on PATH. A one-shot process may exit before the turn finishes.
+Use an existing uniquely named local thread with a signed-in Codex CLI and the same Codex home as the receiver. This integration uses the experimental [native queue](https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/app-server/tests/suite/v2/thread_queue.rs) tested with CLI 0.162.1.
 
-The [Codex app server](https://developers.openai.com/codex/app-server/) receives one turn per batch without model or reasoning overrides. The relay checks status and skips busy threads. A private app server may not see another process working on the same thread, so avoid sharing this thread with other active sessions. A turn receipt confirms that the turn started.
+- **Queue** uses `thread/queue/add` and checks the submission receipt against the batch ID. The owning runtime decides when to process the message. A closed thread may need to be reopened. A saved queue item can contain private message text. Unsupported queue calls never fall back to privately resuming a chat.
+- **Interrupt** uses `codex app-server proxy` to reach an existing shared runtime. It calls [turn/steer](https://developers.openai.com/codex/app-server/) with the verified current turn ID. Idle or waiting turns use the queue. A missing proxy or an unloaded thread leaves the batch pending. No cancellation, model switch or reasoning override is issued.
+- Use continuous run. Treat a queue receipt as acceptance only. If the response is lost, check the receiving queue and chat before manually retrying. This policy applies to the main Pulsar Relay CLI. Avoid the legacy watcher CLI for shared chats.
+
+## Busy policy for custom receivers
+
+For an endpoint you control, opt in with `--busy queue` or `--busy interrupt`. Pulsar sends the requested mode in the `Pulsar-Busy` HTTP header. The receiver must implement the behavior and echo the exact mode in `Pulsar-Busy-Accepted` on successful acceptance. A 2xx response without the matching header is uncertain and pauses automatic retries. Omit this setting for ordinary webhooks. Cursor Automation triggers a separate run and does not expose this contract.
 
 ## Cursor Automations and other HTTPS receivers
 
@@ -48,7 +54,7 @@ The `Idempotency-Key` header equals the batch ID. Deduplicate by individual even
 {"provider":"claude_code","socket_path":"/absolute/private/directory/relay.sock"}
 ```
 
-Use a Unix host and a Claude Code session that supports and explicitly enables [custom channels](https://code.claude.com/docs/en/channels-reference). Check account and organization policy first. Ordinary MCP registration alone does not enable channel events. If custom channels are unavailable, use desktop or an approved webhook.
+Use a Unix host and a Claude Code session that supports and explicitly enables [custom channels](https://code.claude.com/docs/en/channels-reference). Check account and organization policy first. Claude Code queues channel notifications for the next turn while busy. It does not expose a channel interrupt switch. Ordinary MCP registration alone does not enable channel events. If custom channels are unavailable, use desktop or an approved webhook.
 
 1. Create a short, private directory such as `mkdir -p -m 700 "$HOME/.pulsar"`. Use the expanded absolute path on both sides.
 2. Register this local stdio MCP server with Claude Code, substituting the Python executable from the environment where Pulsar Relay is installed and the actual socket path.

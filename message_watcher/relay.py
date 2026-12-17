@@ -13,6 +13,7 @@ import threading
 import time
 
 from .cli import _private_lock
+from .config import busy_mode
 from .config import ConfigError, codex_threads, read_config, save_new, seconds, select
 from .core import (
     Watcher,
@@ -95,6 +96,9 @@ def setup(path, a):
     elif path.exists():
         raise ConfigError("Config exists. Use setup --add for a new route.")
     dest = {"provider": a.destination}
+    if a.busy:
+        dest["busy"] = a.busy
+    busy_mode(dest)
     if a.destination == "codex":
         dest["thread_id"] = select(codex_threads(), a.target, "Codex chat")[1]
     elif a.destination == "claude_code":
@@ -132,6 +136,7 @@ def setup(path, a):
     emit(
         route=name,
         saved=True,
+        busy=busy_mode(dest),
         mode="digest" if route["digest"] else "counts",
         next="baseline",
         running=False,
@@ -139,7 +144,10 @@ def setup(path, a):
 
 
 def database(path, name, src, dest):
-    scope = [{k: v for k, v in src.items() if k != "interval"}, dest]
+    scope = [
+        {k: v for k, v in src.items() if k != "interval"},
+        {k: v for k, v in dest.items() if k != "busy"},
+    ]
     digest = hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()[:20]
     return path.parent / ".relay-state" / path.name / (name + "-" + digest + ".sqlite3")
 
@@ -165,6 +173,7 @@ def operate(cmd, name, src, dest, route, db, a, stop, wake, shared):
         if cmd == "status" and not db.exists():
             emit(
                 route=name,
+                busy=busy_mode(dest),
                 ready=False,
                 mode="digest" if route.get("digest") else "counts",
             )
@@ -174,6 +183,7 @@ def operate(cmd, name, src, dest, route, db, a, stop, wake, shared):
             emit(
                 route=name,
                 mode="digest" if route.get("digest") else "counts",
+                busy=busy_mode(dest),
                 ready=bool(
                     state.db.execute(
                         "SELECT 1 FROM meta WHERE baseline_complete=1"
@@ -349,8 +359,10 @@ def execute(a):
     shared = {}
     if continuous:
         for _, dest, _, _ in jobs.values():
-            if dest["provider"] == "codex" and dest["thread_id"] not in shared:
-                shared[dest["thread_id"]] = LockedDestination(make_destination(dest))
+            if dest["provider"] == "codex":
+                key = (dest["thread_id"], busy_mode(dest))
+                if key not in shared:
+                    shared[key] = LockedDestination(make_destination(dest))
 
     def shutdown(*_):
         stop.set()
@@ -366,7 +378,9 @@ def execute(a):
                 a,
                 stop,
                 events[name],
-                shared.get(jobs[name][1].get("thread_id")),
+                shared.get((jobs[name][1].get("thread_id"), busy_mode(jobs[name][1])))
+                if jobs[name][1]["provider"] == "codex"
+                else None,
             )
         except Exception as exc:
             emit(
@@ -432,6 +446,11 @@ def main(argv=None):
         required=True,
     )
     p.add_argument("--target")
+    p.add_argument(
+        "--busy",
+        choices=["queue", "interrupt"],
+        help="Busy agent policy. Codex supports both, Claude Code queues, custom webhooks require acknowledgement. Cursor and desktop omit this option.",
+    )
     mode = p.add_mutually_exclusive_group()
     mode.add_argument(
         "--digest",

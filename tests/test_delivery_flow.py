@@ -23,9 +23,9 @@ for line in sys.stdin:
         result={'data':[{'id':'tid','name':'Inbox'}]}
     if m=='thread/read':
         result={'thread':{'id':'tid','status':{'type':'idle'}}}
-    if m=='turn/start':
+    if m=='thread/queue/add':
         with open('turns','a') as f: print(json.dumps(p),file=f)
-        result={'turn':{'id':'ok'}}
+        result={'queuedSubmission':{'id':'ok','clientUserMessageId':p['clientUserMessageId']}}
     if m=='tools/call':
         name=p['name']
         args=p['arguments']

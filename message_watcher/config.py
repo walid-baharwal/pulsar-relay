@@ -40,6 +40,26 @@ def read_config(path: Path) -> dict:
     return config
 
 
+# Only advertise behavior the receiver can provide. An explicit webhook
+# preference requires a cooperating endpoint to acknowledge the policy.
+BUSY_MODES = {
+    "codex": ("queue", "interrupt"),
+    "claude_code": ("queue",),
+    "webhook": ("queue", "interrupt"),
+    "cursor": (),
+    "desktop": (),
+}
+
+
+def busy_mode(dest):
+    provider = dest["provider"]
+    default = "queue" if provider in ("codex", "claude_code") else None
+    mode = dest.get("busy", default)
+    if "busy" in dest and mode not in BUSY_MODES[provider]:
+        raise ConfigError(f"Unsupported busy policy for {provider}.")
+    return mode
+
+
 def validate(config: dict) -> None:
     if not isinstance(config, dict) or set(config) - {
         "sources",
@@ -89,6 +109,7 @@ def validate(config: dict) -> None:
             "cursor",
         ):
             raise ConfigError("Unknown destination or provider.")
+        busy_mode(dest)
         if type(route.get("digest", False)) is not bool:
             raise ConfigError("digest must be true or false.")
         if route.get("digest") and dest["provider"] == "desktop":
@@ -182,7 +203,7 @@ def codex_threads():
         rpc.request(
             "initialize",
             {
-                "clientInfo": {"name": "pulsar_relay", "version": "0.2.3"},
+                "clientInfo": {"name": "pulsar_relay", "version": "0.2.4"},
                 "capabilities": {},
             },
             timeout=12,

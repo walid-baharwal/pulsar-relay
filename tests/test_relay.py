@@ -126,6 +126,18 @@ class Setup(unittest.TestCase):
         self.path.write_text(json.dumps(cfg))
         self.assertEqual(json.loads(self.cmd("status"))["mode"], "counts")
 
+    def test_policy_keeps_cursor(self):
+        self.cmd(*self.args, "--busy", "queue", code=1)
+        self.cmd(*self.args[:-1], "codex", "--target", "Agent", "--busy", "queue")
+        self.cmd("baseline")
+        cfg = read_config(self.path)
+        self.assertEqual(json.loads(self.cmd("status"))["busy"], "queue")
+        cfg["destinations"]["gchat"]["busy"] = "interrupt"
+        self.path.write_text(json.dumps(cfg))
+        status = json.loads(self.cmd("status"))
+        self.assertTrue(status["ready"])
+        self.assertEqual(status["busy"], "interrupt")
+
     def test_digest_mode_switch_keeps_cursor(self):
         self.cmd(*self.args, "--digest", code=1)
         self.assertFalse(self.path.exists())
