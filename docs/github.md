@@ -58,7 +58,11 @@ An empty `features: []` disables all GitHub reads for the route. Other providers
 
 ## Cost and coverage
 
-Five minutes means about 12 polls per hour, ten minutes about six. Use `status --route github` to see the last successful poll's GraphQL points and remaining account budget. Multiply measured points by the poll frequency for an estimate. The relay requests only the enabled groups, batches searches, pages older results when needed and fetches inline comments for fresh reviews in batches. It pauses near the quota reset and backs off on throttling.
+[GitHub GraphQL limits](https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api) normally allow 5,000 primary points per hour for an authenticated user. Other clients share the allowance. Some authentication methods have different budgets. The separate secondary limit is 2,000 GraphQL points per minute with different accounting. Concurrency, compute and node limits also apply.
+
+A direct review-request poll measured one primary point in a live check with no pending requests. At that cost, five-minute polling uses about 12 points per hour and ten-minute polling about six. At three points per poll the estimates rise to 36 and 18. Actual cost depends on enabled features and pagination.
+
+Use `status --route github` to see the last successful poll's GraphQL points and remaining account budget. Multiply measured points by the poll frequency for an estimate. The relay requests only the enabled groups, batches searches, pages older results when needed and fetches inline comments for fresh reviews in batches. It pauses near the quota reset and backs off on throttling.
 
 This is periodic observation. Requests that disappear between polls, short-lived CI transitions, edited mentions and late indexing can escape detection. A five-minute overlap helps with indexing delays. Search results over 1,000, inconsistent page counts or GraphQL errors leave the last snapshot intact. Narrow the scope if a search is too large. This integration does not read the GitHub notifications inbox, publish reviews or modify PRs.
 

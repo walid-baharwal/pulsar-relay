@@ -6,7 +6,7 @@
 
 Pulsar Relay watches Google Chat, ClickUp Chat and GitHub pull requests on your machine. When activity arrives, it sends one digest per route to your coding agent. Quiet polls use provider API calls without starting an AI turn.
 
-[Agent setup guide](SETUP.md) · [GitHub setup](docs/github.md) · [Sources and quotas](docs/sources.md) · [Destinations](docs/destinations.md) · [Webhook wakes](docs/wakes.md)
+[Agent setup guide](SETUP.md) · [GitHub setup](docs/github.md) · [API limits](docs/sources.md#choosing-a-polling-interval) · [Compatibility](docs/sources.md#adapter-compatibility) · [Report an issue](#bugs-and-feature-requests) · [Destinations](docs/destinations.md) · [Webhook wakes](docs/wakes.md)
 
 ## How it works
 
@@ -58,6 +58,8 @@ cd "$HOME/.pulsar"
 ```
 
 ### Choose a source
+
+**Check the [polling budget](docs/sources.md#choosing-a-polling-interval) first.** ClickUp MCP has a shared daily allowance. Even one feed at five-minute intervals can exceed the Free Forever allowance. Choose an explicit interval for your plan.
 
 The examples target an existing Codex thread named Inbox. Substitute your own names. Run one example first. To add a second route to the same configuration, use `setup --add`.
 
@@ -128,3 +130,9 @@ python -B -m unittest discover -s tests
 ```
 
 The tests use temporary state, simulated provider responses and local processes. They require no live credentials. Verify access and delivery in your own environment before relying on unattended monitoring.
+
+## Bugs and feature requests
+
+[Search existing issues](https://github.com/walid-baharwal/pulsar-relay/issues) before [opening an issue](https://github.com/walid-baharwal/pulsar-relay/issues/new). Start the title with **Bug**, **Improvement** or **Feature request**. Describe the goal, provider and connection method, Pulsar version, expected behavior and what happened. For bugs, include minimal steps with invented names and data. For feature requests, explain what the current workflow cannot do.
+
+Agents can draft reports. Show the user the exact public text and get permission before posting an issue or comment. Exclude private messages, names, resource IDs, company details, credentials, raw logs and configuration. Never publish a security vulnerability or exposed credential in a public issue.

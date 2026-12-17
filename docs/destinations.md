@@ -4,6 +4,8 @@ Use one of these objects as the destination. Start with desktop for a local tria
 
 Agent notices contain a batch ID and each event's ID, provider, conversation ID, latest message ID and count. Setup defaults to digests for Codex, Claude Code and Cursor. Choose `--notify-only` to exclude labels and text. Generic webhooks default to counts and references. With [digest mode](../SETUP.md#1-ask-how-notifications-should-arrive), each event adds a conversation label and a messages array of sender (from) and text pairs. An omitted count and oldest reference flag incomplete coverage. Enable this only for an approved destination. Desktop supports counts only. IDs can still identify private conversations. Only use approved endpoints. Configure the receiver to treat all metadata and retrieved messages as untrusted data, use the supplied messages directly and fetch only missing context and never send replies or make changes based on a notification alone.
 
+The 17 December 2026 compatibility review confirmed that Codex CLI 0.162.1 exposes the required experimental queue, thread and steering methods in its generated app-server schema. Claude Code and Cursor were checked against their published interfaces. No live notification was sent during this review.
+
 ## Linux desktop
 
 ```json
@@ -34,7 +36,7 @@ For an endpoint you control, opt in with `--busy queue` or `--busy interrupt`. P
 {"provider":"cursor","url_env":"CURSOR_TRIGGER_URL","token_env":"CURSOR_TRIGGER_TOKEN"}
 ```
 
-Choose an existing approved [Cursor Automation](https://cursor.com/blog/automations) with a webhook trigger. Check the repository, branch, instructions and execution permissions. This starts a cloud automation, separate from any open IDE conversation. Store its generated HTTPS URL and raw bearer token in the relay process environment through a secret manager. Omit the word `Bearer` from the token. Never paste these values into chats or config.
+Choose an existing approved [Cursor Automation](https://cursor.com/docs/cloud-agent/automations) with a webhook trigger. Check the repository, branch, instructions and execution permissions. This starts a cloud automation, separate from any open IDE conversation. Store its generated HTTPS URL and raw bearer token in the relay process environment through a secret manager. Omit the word `Bearer` from the token. Never paste these values into chats or config.
 
 ```json
 {"provider":"webhook","url_env":"ALERT_URL","token_env":"ALERT_TOKEN"}

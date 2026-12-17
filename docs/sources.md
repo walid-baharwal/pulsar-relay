@@ -101,14 +101,14 @@ Use `--token-env NAME` during discovery and setup for a variable other than `CLI
 
 ### ClickUp MCP
 
-Use Pulsar 0.3.0 or later. An existing Codex stdio registration can launch an authenticated bridge such as `mcp-remote` for the official server. A hosted connector visible only inside an agent cannot be used directly. Confirm that the bridge runs under the service account without an interactive login. Choose a trusted registration and use a workspace or Chat URL with the workspace number immediately after the hostname. Only the number is saved.
+Use Pulsar 0.3.0 or later. Check the [daily MCP allowance](#clickup-daily-allowance) before starting. An existing Codex stdio registration can launch an authenticated bridge such as `mcp-remote` for the official server. A hosted connector visible only inside an agent cannot be used directly. Confirm that the bridge runs under the service account without an interactive login. Choose a trusted registration and use a workspace or Chat URL with the workspace number immediately after the hostname. Only the number is saved.
 
 ```sh
 workspace='https://app.clickup.com/123456/chat'
 pulsar-relay discover clickup --mcp-server clickup --workspace "$workspace"
 pulsar-relay discover clickup --mcp-server clickup --workspace "$workspace" --channel "Operations"
 pulsar-relay setup --source clickup --route client --mcp-server clickup \
-  --workspace "$workspace" --channel "Operations" --interval 5m \
+  --workspace "$workspace" --channel "Operations" --interval 60m \
   --destination codex --target "Inbox"
 ```
 
@@ -139,9 +139,53 @@ pulsar-relay discover clickup --workspace "Studio" --channel "Operations"
 
 ## Choosing a polling interval
 
-Start with two to five minutes. Estimate average reads per minute as `(conversations + tracked threads) × 60 / interval_seconds` per route. For example, three channels and two threads at two minutes average 2.5 message requests per minute. Each poll can still issue all five requests together. Leave room for setup, inventory, retries, other applications and extra pages. Keep each poll below the available burst budget.
+Checked 17 December 2026. Use the linked provider pages for plan changes. Pulsar does not enforce a daily spending cap. The CLI defaults to two minutes for chat and five for GitHub. Override the chat default with `--interval` after estimating the load.
 
-* [Google Chat quotas](https://developers.google.com/workspace/chat/limits) include 3,000 message reads per minute per project and 15 reads per second per space shared across apps. Per-user limits also apply.
-* [ClickUp API quotas](https://developer.clickup.com/docs/rate-limits) per token per minute are 100 on Free Forever, Unlimited and Business, 1,000 on Business Plus and 10,000 on Enterprise and Enterprise Plus. Hosted connector limits can differ.
+Count each selected channel, space, DM, group and tracked thread once. Estimate message reads per day as `feeds × active minutes per day ÷ interval in minutes`. Add inventory, account checks, extra pages, retries, setup, webhook wakes and other clients. Sum all routes. A poll can read every feed in a burst even when the daily average looks small.
 
-`refresh_seconds` defaults to 900 per running source. Lower it for faster discovery of new DMs. `max_conversation_pages` defaults to 100. Incomplete inventories raise an error. Message pages contain at most 50 items. The relay stops paging at the saved ID. HTTP 429 signals a cooldown using ClickUp's retry or reset header, or 60 seconds by default. Google Chat MCP must surface the HTTP status for that signal. Repeated throttling calls for fewer subscriptions or a longer interval.
+### ClickUp daily allowance
+
+[ClickUp MCP limits](https://help.clickup.com/hc/en-us/articles/20686299081879-ClickUp-AI-feature-availability-and-limits) apply per person across connected clients over 24 hours. Both plan generations also have per-minute API limits.
+
+| New plan | Existing plan | MCP calls per person per 24 hours |
+| --- | --- | ---: |
+| Free Forever | Free Forever | 100 |
+| Core | Unlimited | 300 |
+| Business | Business | 1,000 |
+| Business Plus | Business Plus | 2,500 |
+| Enterprise | Enterprise | 25,000 new / 5,000 existing |
+| Max | Everything AI Add-on | No daily MCP cap |
+
+For one continuously running route, inventory normally refreshes on the first poll after 15 minutes. With one inventory page, one message page per feed and one identity check per process, the following estimates apply.
+
+| Feeds | Interval | Message reads | Inventory + identity | Estimated calls/day |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 60m | 24 | 25 | 49 |
+| 1 | 15m | 96 | 97 | 193 |
+| 1 | 5m | 288 | 97 | 385 |
+| 2 | 5m | 576 | 97 | 673 |
+| 1 | 2m | 720 | 91 | 811 |
+
+At two minutes the next scheduled refresh is typically at minute 16. These estimates exclude other clients, discovery during setup and extra pages. For one feed, consider 60m on Free Forever, 15m on Core or Unlimited, and 5m on Business if the remaining budget permits. For more feeds, recalculate. If the allowance is exhausted, pause polling until it resets. Use direct REST only when separately authorized.
+
+### Per-minute and burst limits
+
+- [ClickUp API](https://developer.clickup.com/docs/rate-limits) publishes requests per minute per token. Free Forever, Unlimited and Business allow 100, Business Plus 1,000, and Enterprise and Enterprise Plus 10,000. For plan names missing from that table, check the actual token limit. REST 429 responses can include `X-RateLimit-Reset`. Pulsar uses a retry or reset header when available.
+- [Google Chat](https://developers.google.com/workspace/chat/limits) allows 3,000 message reads and a separate 3,000 space reads per project per minute. A space shares 15 reads per second across apps. For example, ten conversations every two minutes average five message reads per minute before overhead. Extra backend throttles can still apply.
+- [GitHub GraphQL](github.md#cost-and-coverage) uses points. Measure a poll with `pulsar-relay status --route github` before extrapolating.
+
+The default `refresh_seconds` is 900. The inventory limit is 100 pages and message reads request 50 rows per page. A bridge must surface `HTTP 429` in its MCP tool error for Pulsar to recognize throttling. The retry delay is at least 60 seconds for that signal. A daily allowance can take much longer to reset.
+
+## Adapter compatibility
+
+Reviewed 17 December 2026. The checks below cover read interfaces. They do not certify delivery to an individual destination.
+
+| Adapter | Interface and verification |
+| --- | --- |
+| Google Chat | The external bridge uses [spaces.list](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces/list) and [spaces.messages.list](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces.messages/list). Live discovery, message paging and identity filtering were checked. See the [empty subject fallback](#google-chat). |
+| ClickUp MCP | The [official server](https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server) is reached through a local stdio bridge. [Account, channel, message and reply tools](https://developer.clickup.com/docs/mcp-tools) worked in live reads. |
+| ClickUp REST | [User](https://developer.clickup.com/reference/getauthorizeduser) and [workspace](https://developer.clickup.com/reference/getauthorizedteams) discovery use v2. [Channels](https://developer.clickup.com/reference/getchatchannels), [messages](https://developer.clickup.com/reference/getchatmessages) and [replies](https://developer.clickup.com/reference/getchatmessagereplies) use v3. The three Chat reads had no deprecated flag in the [v3 specification](https://developer.clickup.com/openapi/ClickUp_PUBLIC_API_V3.yaml). REST was checked against documentation and fixtures only. |
+| GitHub | [GitHub CLI](https://cli.github.com/manual/gh_api) submits read-only GraphQL queries. The live schema check found no deprecated fields among 54 reviewed fields. See [GitHub breaking changes](https://docs.github.com/en/graphql/overview/breaking-changes). |
+| Delivery | Check [destination prerequisites](destinations.md), especially the experimental Codex queue, Claude Code channel opt-in and Cursor webhook permissions. |
+
+**MCP compatibility boundary.** Pulsar uses the [2025-11-25 initialization handshake](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle). Both tested bridges accepted it. The [2026-07-28 compatibility matrix](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) classifies this handshake as legacy. A modern-only server requiring per-request metadata will fail initialization. Use a bridge that supports the handshake and test discovery before cutover. Pulsar does not yet negotiate both protocols.

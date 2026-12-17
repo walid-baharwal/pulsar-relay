@@ -43,6 +43,8 @@ Check `status` after setup. The busy setting is stored on the destination. Chang
 
 ### Confirm scope and access
 
+Check the [provider limits](docs/sources.md#choosing-a-polling-interval) before proposing an interval. For ClickUp MCP, confirm the plan and remaining shared allowance, estimate a full day including inventory, and set `--interval` explicitly. If the budget is unknown, report the estimate before activation. The five-minute ClickUp examples below assume REST.
+
 For [chat selection and wakeups](docs/sources.md#select-conversations-and-wakeups), confirm which channels, groups and DMs to monitor. Offer all posts or personal mentions only for shared chats. Use `--mentions-only` for the latter on Google Chat or ClickUp MCP. Selected one-to-one DMs still deliver all incoming messages. For ClickUp REST, explain the limitation before saving a route. Never silently widen mention-only scope.
 
 Use `--dm` and `--group` for individual conversations. Use `--show-private` only during private discovery when needed. If labels are missing or ambiguous, ask for a conversation link. Run `pulsar-relay settings` to review saved routes without polling.
@@ -110,3 +112,7 @@ Run `pulsar-relay run` in the foreground when authorized. Use `--route team` aft
 * A failed read leaves the affected cursor unchanged. Repeated errors slow polling. Check provider permissions, API quota and network access. A missing cursor needs reconciliation against provider history. Never delete state just to silence the error.
 * For uncertain deliveries check `pulsar-relay status`, stop the affected route and verify the event ID in the receiver. If accepted, use `pulsar-relay resolve --route team EVENT_ID --delivered`. Only when confirmed absent use `pulsar-relay resolve --route team EVENT_ID --retry`. Retry queues it for the next run. If uncertain, leave it paused.
 * Keep the same account behind each configured credential. When switching accounts, use a separate private config and baseline. Preserve old state until pending work is resolved.
+
+## Report a limitation
+
+If a provider fails, distinguish access, quota and compatibility problems from reproducible defects. Check the [adapter notes](docs/sources.md#adapter-compatibility). Offer a short sanitized [bug report or feature request](README.md#bugs-and-feature-requests). Only post with the user's permission. Never attach the user's real payload or workspace configuration.
