@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import tempfile
 from typing import Any
+from . import __version__
 from .rpc import JsonRpcProcess
 
 
@@ -95,11 +96,9 @@ def validate(config: dict) -> None:
             raise ConfigError("Unknown route option.")
         src = config["sources"].get(route.get("source"))
         dest = config["destinations"].get(route.get("destination"))
-        if not isinstance(src, dict) or src.get("provider") not in (
-            "gchat",
-            "google_chat",
-            "clickup",
-        ):
+        from .sources import PROVIDERS
+
+        if not isinstance(src, dict) or src.get("provider") not in PROVIDERS:
             raise ConfigError("Unknown source or provider.")
         if not isinstance(dest, dict) or dest.get("provider") not in (
             "desktop",
@@ -122,15 +121,14 @@ def validate(config: dict) -> None:
             )
         if dest["provider"] == "codex" and not dest.get("thread_id"):
             raise ConfigError("Choose a Codex chat using setup.")
-        if (
-            not (
-                src.get("include_dms")
-                or src.get("spaces")
-                or src.get("include_space_ids")
-            )
-            and src["provider"] != "clickup"
-        ):
+        if not (
+            src.get("include_dms") or src.get("spaces") or src.get("include_space_ids")
+        ) and src["provider"] in ("gchat", "google_chat"):
             raise ConfigError("Select a space or enable DMs.")
+        if src["provider"] == "github":
+            from .github import validate_source
+
+            validate_source(src)
         if src["provider"] == "clickup" and not src.get("channels"):
             raise ConfigError("Select at least one ClickUp channel.")
         for key in ("include_dms", "ignore_own"):
@@ -203,7 +201,7 @@ def codex_threads():
         rpc.request(
             "initialize",
             {
-                "clientInfo": {"name": "pulsar_relay", "version": "0.2.4"},
+                "clientInfo": {"name": "pulsar_relay", "version": __version__},
                 "capabilities": {},
             },
             timeout=12,

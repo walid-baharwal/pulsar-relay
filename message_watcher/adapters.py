@@ -7,6 +7,7 @@ import time
 from datetime import datetime, timedelta
 from typing import Any, Sequence
 
+from . import __version__
 from .core import Alert, Conversation, DeliveryRejected, DeliveryUncertain, Message, MessagePage
 from .rpc import JsonRpcProcess, RpcError, RpcRejected, RpcTimeout
 
@@ -50,7 +51,7 @@ class McpStdioClient:
             response = self.rpc.request("initialize", {
                 "protocolVersion": "2025-11-25",
                 "capabilities": {},
-                "clientInfo": {"name": "pulsar-relay", "version": "0.2.4"},
+                "clientInfo": {"name": "pulsar-relay", "version": __version__},
             }, timeout=15)
             version = response.get("protocolVersion", "2025-11-25")
             self.rpc.notify("notifications/initialized", {})

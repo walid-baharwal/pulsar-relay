@@ -232,7 +232,7 @@ class Scheduling(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as d,
             patch("message_watcher.relay.build_source") as build,
-            patch("message_watcher.relay.Watcher") as watch,
+            patch("message_watcher.relay.build_watcher") as watch,
             patch("message_watcher.relay.emit"),
         ):
             db = Path(d) / "test.db"
@@ -273,7 +273,7 @@ class Scheduling(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as d,
             patch("message_watcher.relay.build_source") as build,
-            patch("message_watcher.relay.Watcher") as watch,
+            patch("message_watcher.relay.build_watcher") as watch,
             patch("message_watcher.relay.emit"),
         ):
             db = Path(d) / "test.db"

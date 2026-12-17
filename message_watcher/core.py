@@ -86,10 +86,10 @@ def _timestamp(value: str) -> float | None:
             return None
 
 
-class Watcher:
+class DeliveryLoop:
     def __init__(
         self,
-        source: SourceAdapter,
+        source,
         notifier: NotificationAdapter,
         state: StateStore,
         *,
@@ -107,6 +107,38 @@ class Watcher:
         self.max_message_pages = max_message_pages
 
         self.last_stats: dict[str, int] = {}
+
+    def _flush_outbox(self, stats: dict[str, int], errors: list[Exception]) -> None:
+        alerts = [alert for alert, _ in self.state.pending(self.source.provider)]
+        if not alerts:
+            return
+        if self.digest:
+            alerts = [replace(a,digest=self._bodies.get(a.event_id, ())) for a in alerts]
+        batch = getattr(self.notifier, "notify_batch", None)
+        for group in ([alerts] if batch else [[alert] for alert in alerts]):
+            event_ids = [alert.event_id for alert in group]
+            self.state.mark_attempting(event_ids)
+            try:
+                if batch:
+                    batch(group)
+                else:
+                    self.notifier.notify(group[0])
+            except DeliveryRejected as exc:
+                self.state.finish_attempt(event_ids, delivered=False)
+                errors.append(exc)
+                continue
+            except Exception:
+                # Acceptance may have preceded a crash. Never automatically replay.
+                errors.append(DeliveryUncertain("Notification outcome needs manual reconciliation"))
+            else:
+                self.state.finish_attempt(event_ids, delivered=True)
+                stats["delivered"] += len(group)
+            for key in event_ids:
+                self._bodies.pop(key, None)
+
+
+class Watcher(DeliveryLoop):
+    """Monitor a message stream using one saved cursor per conversation."""
 
     def baseline(self) -> dict[str, int]:
         """Capture initial heads once. Never notify, flush, or reset existing cursors."""
@@ -225,35 +257,6 @@ class Watcher:
         raise WatcherError(
             f"Message page limit reached for conversation {conversation_id}; cursor left unchanged"
         )
-
-    def _flush_outbox(self, stats: dict[str, int], errors: list[Exception]) -> None:
-        alerts = [alert for alert, _ in self.state.pending(self.source.provider)]
-        if not alerts:
-            return
-        if self.digest:
-            alerts = [replace(a,digest=self._bodies.get(a.event_id, ())) for a in alerts]
-        batch = getattr(self.notifier, "notify_batch", None)
-        for group in ([alerts] if batch else [[alert] for alert in alerts]):
-            event_ids = [alert.event_id for alert in group]
-            self.state.mark_attempting(event_ids)
-            try:
-                if batch:
-                    batch(group)
-                else:
-                    self.notifier.notify(group[0])
-            except DeliveryRejected as exc:
-                self.state.finish_attempt(event_ids, delivered=False)
-                errors.append(exc)
-                continue
-            except Exception:
-                # Acceptance may have preceded a crash. Never automatically replay.
-                errors.append(DeliveryUncertain("Notification outcome needs manual reconciliation"))
-            else:
-                self.state.finish_attempt(event_ids, delivered=True)
-                stats["delivered"] += len(group)
-            for key in event_ids:
-                self._bodies.pop(key, None)
-
 
 def alert_json(alert: Alert) -> str:
     return json.dumps(asdict(replace(alert, digest=None)), separators=(",", ":"), sort_keys=True)

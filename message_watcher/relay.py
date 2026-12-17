@@ -16,7 +16,6 @@ from .cli import _private_lock
 from .config import busy_mode
 from .config import ConfigError, codex_threads, read_config, save_new, seconds, select
 from .core import (
-    Watcher,
     WatcherError,
     DeliveryRejected,
     DeliveryUncertain,
@@ -24,7 +23,14 @@ from .core import (
     PendingReconciliation,
 )
 from .destinations import make_destination
-from .sources import build_source, discover, discover_threads, discover_workspaces
+from .github import DEFAULT, FEATURES
+from .sources import (
+    build_watcher,
+    build_source,
+    discover,
+    discover_threads,
+    discover_workspaces,
+)
 from .state import StateStore
 from .wake import listener
 
@@ -51,8 +57,24 @@ def require_env(key):
 
 
 def source_config(a):
-    cfg = dict(provider=a.source, interval=a.interval)
-    seconds(a.interval)
+    cfg = dict(
+        provider=a.source,
+        interval=a.interval or ("5m" if a.source == "github" else "2m"),
+    )
+    if a.source == "github":
+        if a.space or a.channel or a.dms or a.workspace or a.thread or a.mcp_command:
+            raise ConfigError("Use --org, --repo or --pr for GitHub.")
+        cfg.update(
+            features=sorted(set(a.event or DEFAULT)),
+            organizations=a.org or [],
+            repositories=a.repo or [],
+            pull_requests=a.pr or [],
+            teams=a.team or [],
+        )
+        return cfg
+    if any((a.event, a.team, a.repo, a.org, a.pr)):
+        raise ConfigError("GitHub options require --source github.")
+    seconds(cfg["interval"])
     if a.source == "gchat":
         if a.mcp_command:
             cfg["mcp_command"] = a.mcp_command
@@ -145,7 +167,11 @@ def setup(path, a):
 
 def database(path, name, src, dest):
     scope = [
-        {k: v for k, v in src.items() if k != "interval"},
+        {
+            k: v
+            for k, v in src.items()
+            if k != "interval" and not (src["provider"] == "github" and k == "features")
+        },
         {k: v for k, v in dest.items() if k != "busy"},
     ]
     digest = hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()[:20]
@@ -167,6 +193,7 @@ def delay(src, route, quiet, failures, retry):
 
 
 def operate(cmd, name, src, dest, route, db, a, stop, wake, shared):
+    github = src["provider"] == "github"
     with ExitStack() as stack:
         if cmd != "status":
             stack.enter_context(_private_lock(db))
@@ -180,7 +207,26 @@ def operate(cmd, name, src, dest, route, db, a, stop, wake, shared):
             return
         state = stack.enter_context(StateStore(db))
         if cmd == "status":
+            extra = {}
+            if github and state.is_baselined("github"):
+                snap = json.loads(
+                    state.db.execute(
+                        "SELECT snapshot FROM github_state WHERE id=1"
+                    ).fetchone()[0]
+                )
+                extra = dict(
+                    features=src.get("features", DEFAULT),
+                    last_points=snap["cost"],
+                    remaining=snap["remaining"],
+                    last_poll=snap["time"],
+                    pending_requests=len(snap["requests"]),
+                )
+            else:
+                extra["conversations"] = state.db.execute(
+                    "SELECT count(*) FROM conversations"
+                ).fetchone()[0]
             emit(
+                **extra,
                 route=name,
                 mode="digest" if route.get("digest") else "counts",
                 busy=busy_mode(dest),
@@ -189,9 +235,6 @@ def operate(cmd, name, src, dest, route, db, a, stop, wake, shared):
                         "SELECT 1 FROM meta WHERE baseline_complete=1"
                     ).fetchone()
                 ),
-                conversations=state.db.execute(
-                    "SELECT count(*) FROM conversations"
-                ).fetchone()[0],
                 outbox=dict(
                     state.db.execute(
                         "SELECT status,count(*) FROM outbox GROUP BY status"
@@ -223,6 +266,28 @@ def operate(cmd, name, src, dest, route, db, a, stop, wake, shared):
         source = None
         failures = 0
         while not stop.is_set():
+            if github and cmd == "run" and not a.once:
+                # Re-read only editable options. Never silently switch account scope or recipients.
+                fresh = read_config(Path(a.config).expanduser().absolute())
+                updated = fresh["routes"].get(name)
+                if not updated:
+                    raise ConfigError("Route removed. Restart to reload routes.")
+                updated_src = fresh["sources"][updated["source"]]
+                if (
+                    updated != route
+                    or fresh["destinations"][updated["destination"]] != dest
+                    or database(
+                        Path(a.config).expanduser().absolute(), name, updated_src, dest
+                    )
+                    != db
+                ):
+                    raise ConfigError(
+                        "Scope or destination changed. Check settings and restart."
+                    )
+                src.update(
+                    features=updated_src.get("features", DEFAULT),
+                    interval=updated_src["interval"],
+                )
             if (
                 cmd == "run"
                 and not a.once
@@ -241,7 +306,7 @@ def operate(cmd, name, src, dest, route, db, a, stop, wake, shared):
                         raise ConfigError(
                             "Run baseline first for this route and scope."
                         )
-                    watcher = Watcher(
+                    watcher = build_watcher(
                         source, notifier, state, max_message_pages=100, digest=digest
                     )
                 if cmd == "baseline":
@@ -250,7 +315,11 @@ def operate(cmd, name, src, dest, route, db, a, stop, wake, shared):
                 if not a.once and not active(route, datetime.now().strftime("%H:%M")):
                     continue
                 stats = watcher.poll_once()
-                if a.once or failures or any(stats.values()):
+                if (
+                    a.once
+                    or failures
+                    or any(v for k, v in stats.items() if k != "points")
+                ):
                     emit(route=name, **stats)
                 if a.once:
                     return
@@ -299,8 +368,64 @@ class LockedDestination:
             self.target.notify_batch(alerts)
 
 
+def preferences(path, a):
+    with _private_lock(path):
+        original = path.read_bytes()
+        cfg = read_config(path)
+        matches = {
+            n: r
+            for n, r in cfg["routes"].items()
+            if (not a.route or n == a.route)
+            and cfg["sources"][r["source"]]["provider"] == "github"
+        }
+        if not matches:
+            raise ConfigError("No matching GitHub route.")
+        if a.command == "settings":
+            for n, r in matches.items():
+                src = cfg["sources"][r["source"]]
+                emit(
+                    route=n,
+                    interval=src["interval"],
+                    features=src.get("features", DEFAULT),
+                )
+            return 0
+        if len(matches) != 1:
+            raise ConfigError("Choose one GitHub route with --route.")
+        name, r = next(iter(matches.items()))
+        if path.suffix in (".yaml", ".yml") or path.is_symlink():
+            raise ConfigError(
+                "Edit the source configuration directly for YAML or symlinks."
+            )
+        if sum(v["source"] == r["source"] for v in cfg["routes"].values()) != 1:
+            raise ConfigError("This source is shared. Edit its configuration directly.")
+        src = cfg["sources"][r["source"]]
+        if a.command == "interval":
+            seconds(a.duration)
+            src["interval"] = a.duration
+        else:
+            events = {e.removeprefix("github.") for e in a.events}
+            if not events <= FEATURES:
+                raise ConfigError("Unknown GitHub event. Use discover github.")
+            current = set(src.get("features", DEFAULT))
+            src["features"] = sorted(
+                current | events if a.command == "enable" else current - events
+            )
+        if path.read_bytes() != original:
+            raise ConfigError("Configuration changed during update.")
+        tmp = path.with_name("." + path.name + ".edit-" + str(os.getpid()))
+        save_new(tmp, cfg)
+        os.replace(tmp, path)
+        emit(
+            route=name, features=src.get("features", DEFAULT), interval=src["interval"]
+        )
+        return 0
+
+
 def execute(a):
     path = Path(a.config).expanduser().absolute()
+    if a.command == "discover" and a.source == "github":
+        emit(features=sorted(FEATURES), defaults=DEFAULT, interval="5m")
+        return 0
     if a.command == "discover":
         cfg = {
             "provider": a.source,
@@ -335,6 +460,8 @@ def execute(a):
         with _private_lock(path):
             setup(path, a)
         return 0
+    if a.command in ("settings", "enable", "disable", "interval"):
+        return preferences(path, a)
     cfg = read_config(path)
     routes = cfg["routes"]
     if a.route:
@@ -430,13 +557,16 @@ def main(argv=None):
     parser.add_argument("--config", default="relay.json")
     sub = parser.add_subparsers(dest="command", required=True)
     d = sub.add_parser("discover", help="List names without sending alerts")
-    d.add_argument("source", choices=["codex", "gchat", "clickup"])
+    d.add_argument("source", choices=["codex", "gchat", "clickup", "github"])
     connection(d)
     p = sub.add_parser(
         "setup", help="Resolve readable names and save a private configuration"
     )
     connection(p)
-    p.add_argument("--source", choices=["gchat", "clickup"], required=True)
+    p.add_argument("--source", choices=["gchat", "clickup", "github"], required=True)
+    for opt in ("org", "repo", "pr", "team"):
+        p.add_argument("--" + opt, action="append")
+    p.add_argument("--event", choices=sorted(FEATURES), action="append")
     p.add_argument("--space", action="append")
     p.add_argument("--dms", action="store_true")
     p.add_argument("--thread", action="append")
@@ -469,8 +599,16 @@ def main(argv=None):
     p.add_argument("--url-env")
     p.add_argument("--bearer-env")
     p.add_argument("--wake-token-env")
-    p.add_argument("--interval", default="2m")
+    p.add_argument("--interval")
     p.add_argument("--add", action="store_true")
+    for option in ("settings", "enable", "disable", "interval"):
+        subcmd = sub.add_parser(option)
+        subcmd.add_argument("--route")
+        if option in ("enable", "disable"):
+            subcmd.add_argument("events", nargs="+", metavar="github.EVENT")
+        if option == "interval":
+            subcmd.add_argument("provider", choices=["github"])
+            subcmd.add_argument("duration")
     for name in ("check", "baseline", "status", "resolve", "run"):
         s = sub.add_parser(name)
         if name == "run":

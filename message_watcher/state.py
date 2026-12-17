@@ -121,20 +121,24 @@ class StateStore:
             )
 
     def enqueue(self, alert: Alert, latest: Message) -> bool:
+        with self.db:
+            return self.insert_alert(alert, latest)
+
+    def insert_alert(self, alert: Alert, latest: Message) -> bool:
+        """Caller owns the transaction containing the alert and its source state."""
         payload = json.dumps({
             "provider": alert.provider,
             "conversation_id": alert.conversation_id,
             "conversation_label": alert.conversation_label,
             "new_message_ids": list(alert.new_message_ids),
         }, separators=(",", ":"), sort_keys=True)
-        with self.db:
-            cursor = self.db.execute(
-                "INSERT OR IGNORE INTO outbox(event_id,provider,conversation_id,payload,latest_id,latest_created_at) "
-                "VALUES(?,?,?,?,?,?)",
-                (alert.event_id, alert.provider, alert.conversation_id, payload,
-                 latest.id, latest.created_at),
-            )
-            return cursor.rowcount == 1
+        cursor = self.db.execute(
+            "INSERT OR IGNORE INTO outbox(event_id,provider,conversation_id,payload,latest_id,latest_created_at) "
+            "VALUES(?,?,?,?,?,?)",
+            (alert.event_id, alert.provider, alert.conversation_id, payload,
+             latest.id, latest.created_at),
+        )
+        return cursor.rowcount == 1
 
     def pending(self, provider: str | None = None) -> list[tuple[Alert, Message]]:
         from .core import Alert, Message

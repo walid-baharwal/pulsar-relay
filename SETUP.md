@@ -47,6 +47,7 @@ Use the user's instructions for the accounts, conversations, interval, destinati
 
 Follow [installation](README.md#quick-start) and work in the same private directory for all commands. Review any pre-existing config before executing it, especially an MCP command. Check for existing watchers or scheduled agents that cover this scope. Coordinate a cutover to avoid duplicates. Do not stop an existing job without authorization.
 
+* For [GitHub](docs/github.md), verify the active local `gh` account. Confirm scope, including permission to forward private repository information. Offer direct requests and re-requests at five minutes, then ask which additional categories the user wants. Use `pulsar-relay discover github` for valid event names. An unscoped route spans all accessible repositories. Do not enable additional categories without an explicit selection.
 * Google Chat needs the three read tools in [sources](docs/sources.md). The default uses the local Codex MCP registration named gchat. Supply `--mcp-server NAME` for a different registration. Without Codex, pass the same trusted argument list to both discovery and setup, for example `--mcp-command '["/absolute/path/to/server","--stdio"]'`.
 * ClickUp needs a user-authorized API token in CLICKUP_TOKEN. Use a secret manager or private environment. A connected hosted agent plugin alone does not supply this token. Use `--token-env NAME` to change the variable. Never print its contents.
 * Check [destination prerequisites](docs/destinations.md). Agent delivery can start paid work. Use a uniquely named Codex thread with appropriate read access. A webhook receiver must already exist.
@@ -68,6 +69,8 @@ Skip any irrelevant command. If exact names are already known, setup performs di
 pulsar-relay setup --route team --source gchat --space "Operations" --interval 2m --destination codex --target "Inbox"
 pulsar-relay setup --add --route client --source clickup --workspace "Studio" --channel "General" --interval 5m --destination codex --target "Inbox"
 ```
+
+For GitHub alone, use `pulsar-relay setup --source github --repo studio/app --destination codex --target "Inbox"` with the chosen scope and target. Add `--add` for an existing configuration. Check `pulsar-relay settings` to confirm GitHub preferences.
 
 For ClickUp alone drop `--add` from the second command. Repeat `--space` or `--channel` for multiple names. Only add `--dms` when the user wants all visible human Google Chat DMs. Omit the space for DMs alone. Setup saves private JSON without starting a listener. Adding a route preserves a backup. Never overwrite an existing setup to clear a failure.
 

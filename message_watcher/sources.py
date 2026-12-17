@@ -12,7 +12,8 @@ import time
 from urllib.parse import urlencode
 
 from .adapters import GChatMcpSource, SourceRateLimit
-from .core import Conversation, Message, MessagePage
+from .core import Conversation, Message, MessagePage, Watcher
+from .github import GitHubSource, GitHubWatcher
 
 
 def _id(value) -> str:
@@ -157,10 +158,14 @@ def build_source(config: dict, *, digest=False):
         values = config.get(name, [])
         if not isinstance(values, list) or not all(isinstance(x, str) and x for x in values):
             raise ValueError(f"{name} must be a list of nonempty strings")
-    if config["provider"] == "clickup":
-        return ClickUpSource(config, digest=digest)
-    if config["provider"] not in ("gchat", "google_chat"):
-        raise ValueError("Unknown provider")
+    try:
+        factory,_=PROVIDERS[config["provider"]]
+    except KeyError:
+        raise ValueError("Unknown provider") from None
+    return factory(config,digest=digest)
+
+
+def _google(config,*,digest):
     return GChatMcpSource(
         digest=digest,
         mcp_command=config.get("mcp_command", []),
@@ -197,3 +202,16 @@ def discover_threads(config: dict) -> list[Conversation]:
             label = f"{channel.label} {stamp.isoformat()} #{key}"
             found.append(Conversation(f"{channel.id}/{key}", label, "THREAD"))
     return found
+
+# Chat feeds have ordered cursors. PRs use snapshots and the same delivery loop.
+PROVIDERS={
+    "gchat":(_google,Watcher),
+    "google_chat":(_google,Watcher),
+    "clickup":(ClickUpSource,Watcher),
+    "github":(GitHubSource,GitHubWatcher),
+}
+
+
+def build_watcher(source, notifier, state, **options):
+    _,watcher=PROVIDERS[source.provider]
+    return watcher(source, notifier, state, **options)

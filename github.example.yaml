@@ -1,0 +1,20 @@
+# Replace the sample organization and team. This example sends local Linux banners.
+sources:
+  reviews:
+    provider: github
+    interval: 5m
+    organizations: [studio]
+    teams: [studio/web]
+    features:
+      - review_requested
+      - review_requested_again
+      - team_review_requested
+      - ci_failure
+      - changes_requested
+destinations:
+  local:
+    provider: desktop
+routes:
+  github:
+    source: reviews
+    destination: local

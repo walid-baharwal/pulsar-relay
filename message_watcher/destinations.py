@@ -12,6 +12,7 @@ import stat
 import subprocess
 from urllib.parse import urlsplit
 
+from . import __version__
 from .adapters import CodexAppServerNotifier
 from .config import busy_mode
 from .core import Alert, DeliveryRejected, DeliveryUncertain
@@ -103,7 +104,7 @@ class Codex(CodexAppServerNotifier):
                 self.process.request(
                     "initialize",
                     {
-                        "clientInfo": {"name": "pulsar_relay", "version": "0.2.4"},
+                        "clientInfo": {"name": "pulsar_relay", "version": __version__},
                         "capabilities": {"experimentalApi": True},
                     },
                     timeout=self.timeout,

@@ -4,9 +4,9 @@
 [![Release](https://img.shields.io/github/v/release/walid-baharwal/pulsar-relay)](https://github.com/walid-baharwal/pulsar-relay/releases/latest)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 
-Pulsar Relay watches Google Chat and ClickUp Chat on your machine. When messages arrive, it sends one digest per route to your coding agent. Quiet polls use provider API calls without starting an AI turn.
+Pulsar Relay watches Google Chat, ClickUp Chat and GitHub pull requests on your machine. When activity arrives, it sends one digest per route to your coding agent. Quiet polls use provider API calls without starting an AI turn.
 
-[Agent setup guide](SETUP.md) · [Sources and quotas](docs/sources.md) · [Destinations](docs/destinations.md) · [Webhook wakes](docs/wakes.md)
+[Agent setup guide](SETUP.md) · [GitHub setup](docs/github.md) · [Sources and quotas](docs/sources.md) · [Destinations](docs/destinations.md) · [Webhook wakes](docs/wakes.md)
 
 ## How it works
 
@@ -25,6 +25,7 @@ Use Python 3.11+ on Linux or macOS. The relay uses Unix file locks. Choose one s
 
 | Source | What you need | Coverage |
 | --- | --- | --- |
+| GitHub | Local authenticated `gh` CLI for GitHub.com | [Review requests, PR activity, CI and conflicts](docs/github.md) |
 | Google Chat | An authenticated [compatible stdio MCP server](docs/sources.md#google-chat), supplied separately | Selected spaces and optional human DMs |
 | ClickUp Chat | A ClickUp API token in the relay's environment and Chat API access | Channel posts and replies to explicitly selected threads |
 
@@ -57,6 +58,12 @@ cd "$HOME/.pulsar"
 ### Choose a source
 
 The examples target an existing Codex thread named Inbox. Substitute your own names. Run one example first. To add a second route to the same configuration, use `setup --add`.
+
+**GitHub** — Direct review requests and re-requests are enabled by default. Replace the sample repository. See [event settings](docs/github.md#update-preferences) for changes without repeating setup.
+
+```sh
+pulsar-relay setup --source github --repo studio/app --destination codex --target "Inbox"
+```
 
 **ClickUp Chat** — Supply `CLICKUP_TOKEN` privately through your environment. A hosted agent connector alone does not provide this credential.
 
@@ -92,7 +99,7 @@ The first baseline records the starting position without sending old messages. C
 ## Operation and recovery
 
 - **Timing.** Choose an interval from 1 second to 24 hours. Polls wait for the interval after each check. Account for [API quotas](docs/sources.md#choosing-a-polling-interval), especially with many DMs. The [example YAML](relay.example.yaml) shows local active hours and slower idle polling. Optional [webhook wakes](docs/wakes.md) require a trusted forwarder.
-- **State.** Keep `relay.json` and `.relay-state/` together. SQLite stores IDs, labels, timestamps and delivery records. Message bodies stay out of SQLite. Avoid overlapping subscriptions. Changing a source setting other than the interval, or changing the destination except for its `busy` policy, selects separate state.
+- **State.** Keep `relay.json` and `.relay-state/` together. SQLite stores IDs, labels, timestamps and delivery records. Message bodies stay out of SQLite. Avoid overlapping subscriptions. Changing a source setting other than the interval or GitHub event preferences, or changing the destination except for its `busy` policy, selects separate state.
 - **Delivery.** Digests have a 12,000-byte budget for encoded sender and text rows. Omitted messages are counted. Attachments are excluded. A pending batch recovered after a restart can contain references only. Acknowledgement confirms delivery to the receiver, not completion of agent work.
 - **Failures.** An uncertain delivery pauses the affected conversation until you reconcile it. Follow [recovery instructions](SETUP.md#5-run-and-recover) before retrying. Preserve state if a saved cursor disappears.
 - **Existing installations.** Routes without a digest setting retain counts only. The legacy `message_watcher.cli` and `watcher.example.json` use separate configuration and cursors. Reconcile messages at cutover before retiring the old watcher.
