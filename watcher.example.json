@@ -1,0 +1,9 @@
+{
+  "supervisor_thread_id": "REPLACE_WITH_LOCAL_CODEX_THREAD_ID",
+  "internal_space_names": ["Operations"],
+  "include_space_ids": [],
+  "poll_seconds": 30,
+  "max_conversation_pages": 100,
+  "max_message_pages": 100,
+  "state_path": "./state/watcher.sqlite3"
+}

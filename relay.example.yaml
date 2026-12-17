@@ -1,0 +1,27 @@
+# Illustrative names. Use setup for automatic discovery and private JSON.
+sources:
+  team:
+    provider: gchat
+    spaces: ["Operations"]
+    include_dms: false
+    interval: 2m
+  client:
+    provider: clickup
+    workspace: Studio
+    channels: ["General"]
+    token_env: CLICKUP_TOKEN
+    interval: 5m
+destinations:
+  local:
+    provider: desktop
+routes:
+  team:
+    source: team
+    destination: local
+    idle_interval: 5m
+    active_hours: "09:00-18:00"
+  client:
+    source: client
+    destination: local
+    # wake_token_env: PULSAR_CLIENT_WAKE
+    # batch_window: 5s

@@ -1,0 +1,26 @@
+watcher.json
+state/
+__pycache__/
+*.py[cod]
+relay.json
+relay.yaml
+.relay-state/
+.env
+.venv/
+*.egg-info/
+build/
+dist/
+*.sqlite3*
+# Local credentials, working directories and generated files
+.agents/
+.aws/
+.codex/
+.ruff_cache/
+.pytest_cache/
+.env.*
+*.lock
+work/
+outputs/
+relay.yml
+*.pem
+*.key

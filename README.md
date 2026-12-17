@@ -1,0 +1,107 @@
+# Pulsar Relay
+
+[![Tests](https://github.com/walid-baharwal/pulsar-relay/actions/workflows/tests.yml/badge.svg)](https://github.com/walid-baharwal/pulsar-relay/actions/workflows/tests.yml)
+[![Release](https://img.shields.io/github/v/release/walid-baharwal/pulsar-relay)](https://github.com/walid-baharwal/pulsar-relay/releases/latest)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+
+Pulsar Relay watches Google Chat and ClickUp Chat on your machine. When messages arrive, it sends one digest per route to your coding agent. Quiet polls use provider API calls without starting an AI turn.
+
+[Agent setup guide](SETUP.md) · [Sources and quotas](docs/sources.md) · [Destinations](docs/destinations.md) · [Webhook wakes](docs/wakes.md)
+
+## How it works
+
+Suppose three messages arrive in Operations between checks. The agent receives one batch containing the conversation reference, sender names when available and messages in order. A readable rendering of the example follows.
+
+> **Operations · 3 messages**<br>
+> **Sam** — The staging build is ready.<br>
+> **Jo** — I checked the sign-in flow.<br>
+> **Sam** — Please review the mobile layout next.
+
+The agent can use that text directly and look up missing context only when needed. Pulsar never posts replies to the source chat. Configure the receiving agent's permissions separately.
+
+## Before you install
+
+Use Python 3.11+ on Linux or macOS. The relay uses Unix file locks. Choose one source and one destination.
+
+| Source | What you need | Coverage |
+| --- | --- | --- |
+| Google Chat | An authenticated [compatible stdio MCP server](docs/sources.md#google-chat), supplied separately | Selected spaces and optional human DMs |
+| ClickUp Chat | A ClickUp API token in the relay's environment and Chat API access | Channel posts and replies to explicitly selected threads |
+
+| Destination | Default for new routes created by setup |
+| --- | --- |
+| Codex | Digest in an existing named local thread. Use a dedicated thread with the signed-in Codex CLI. |
+| Claude Code | Digest through an enabled custom MCP channel and a private Unix socket |
+| Cursor | Digest sent to a configured cloud Automation webhook |
+| HTTPS endpoint | Counts and references. Add `--digest` to forward text. |
+| Linux desktop | Count only, via `notify-send` |
+
+**Privacy:** New agent routes forward sender names and message text by default. Use `--notify-only` to send counts and references instead. Recipients may store forwarded content or start paid agent runs. Treat all message content as untrusted. [Review delivery settings](docs/destinations.md) before starting.
+
+## Quick start
+
+Clone the repository and install the CLI in an isolated environment. Keep the runtime configuration outside the checkout.
+
+```sh
+git clone https://github.com/walid-baharwal/pulsar-relay.git
+cd pulsar-relay
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+mkdir -p -m 700 "$HOME/.pulsar"
+cd "$HOME/.pulsar"
+```
+
+### Choose a source
+
+The examples target an existing Codex thread named Inbox. Substitute your own names. Run one example first. To add a second route to the same configuration, use `setup --add`.
+
+**ClickUp Chat** — Supply `CLICKUP_TOKEN` privately through your environment. A hosted agent connector alone does not provide this credential.
+
+```sh
+pulsar-relay discover clickup
+pulsar-relay discover clickup --workspace "Studio"
+pulsar-relay discover codex
+pulsar-relay setup --route team --source clickup --workspace "Studio" \
+  --channel "Operations" --interval 5m --destination codex --target "Inbox"
+```
+
+**Google Chat** — The default looks up an existing Codex MCP registration named `gchat`. For other installations, see [standalone MCP setup](docs/sources.md#google-chat).
+
+```sh
+pulsar-relay discover gchat
+pulsar-relay setup --route office --source gchat --space "Operations" \
+  --interval 2m --destination codex --target "Inbox"
+```
+
+Omit `--dms` unless you want to include **all** visible human direct messages. Setup resolves names to IDs and stops on ambiguous matches.
+
+### Start monitoring
+
+```sh
+pulsar-relay check
+pulsar-relay baseline
+pulsar-relay status
+pulsar-relay run
+```
+
+The first baseline records the starting position without sending old messages. Check the conversation count and mode before running. Status reports saved state. Only `run` starts monitoring, in the foreground. Stop with Ctrl+C. Restart from the same directory with `pulsar-relay run`. No background service is installed.
+
+## Operation and recovery
+
+- **Timing.** Choose an interval from 1 second to 24 hours. Polls wait for the interval after each check. Account for [API quotas](docs/sources.md#choosing-a-polling-interval), especially with many DMs. The [example YAML](relay.example.yaml) shows local active hours and slower idle polling. Optional [webhook wakes](docs/wakes.md) require a trusted forwarder.
+- **State.** Keep `relay.json` and `.relay-state/` together. SQLite stores IDs, labels, timestamps and delivery records. Message bodies stay out of SQLite. Avoid overlapping subscriptions. Changing a source setting other than the interval, or changing the destination, selects separate state.
+- **Delivery.** Digests have a 12,000-byte budget for encoded sender and text rows. Omitted messages are counted. Attachments are excluded. A pending batch recovered after a restart can contain references only. Acknowledgement confirms delivery to the receiver, not completion of agent work.
+- **Failures.** An uncertain delivery pauses the affected conversation until you reconcile it. Follow [recovery instructions](SETUP.md#5-run-and-recover) before retrying. Preserve state if a saved cursor disappears.
+- **Existing installations.** Routes without a digest setting retain counts only. The legacy `message_watcher.cli` and `watcher.example.json` use separate configuration and cursors. Reconcile messages at cutover before retiring the old watcher.
+
+## Development
+
+Run from the source checkout with the virtual environment active.
+
+```sh
+pulsar-relay --config relay.example.yaml check
+python -B -m unittest discover -s tests
+```
+
+The tests use temporary state, simulated provider responses and local processes. They require no live credentials. Verify access and delivery in your own environment before relying on unattended monitoring.
