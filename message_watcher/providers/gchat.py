@@ -166,6 +166,7 @@ class GChatMcpSource:
                 if getattr(self, "digest", False)
                 else "",
                 (m.get("text") or "") if getattr(self, "digest", False) else "",
+                sender_id=m.get("sender", {}).get("name") or "",
             )
             for m in result.get("messages", [])
         ]

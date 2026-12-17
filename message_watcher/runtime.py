@@ -18,7 +18,7 @@ from .core import (
     PendingReconciliation,
     WatcherError,
 )
-from .destinations import make_destination
+from .destinations import AgentNotices, make_destination
 from .providers.clickup import uses_mcp
 from .providers.github import DEFAULT
 from .sources import (
@@ -137,6 +137,8 @@ def operate(cmd, name, src, dest, route, db, a, stop, wake, shared):
         notifier = None if cmd == "baseline" else (shared or make_destination(dest))
         if not shared and hasattr(notifier, "close"):
             stack.callback(notifier.close)
+        if notifier is not None and "handling" in route:
+            notifier = AgentNotices(notifier, route["handling"])
         connection_stack = stack.enter_context(ExitStack())
         source = None
         failures = 0
@@ -238,9 +240,9 @@ class LockedDestination:
         self.target = target
         self.lock = threading.Lock()
 
-    def notify_batch(self, alerts):
+    def notify_batch(self, alerts, **options):
         with self.lock:
-            self.target.notify_batch(alerts)
+            self.target.notify_batch(alerts, **options)
 
 
 def _codex_key(dest):

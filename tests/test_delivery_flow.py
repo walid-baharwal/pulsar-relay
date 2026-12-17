@@ -49,8 +49,8 @@ for line in sys.stdin:
 
 class DeliveryFlow(unittest.TestCase):
     def test_codex_digest_and_counts(self):
-        for digest in (False, True):
-            with self.subTest(digest=digest), tempfile.TemporaryDirectory() as folder:
+        for digest, analyze in ((False, False), (True, False), (True, True)):
+            with self.subTest(digest=digest, analyze=analyze), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
                 codex = root / "codex"
                 codex.write_text("#!" + sys.executable + "\n" + FAKE)
@@ -86,6 +86,7 @@ class DeliveryFlow(unittest.TestCase):
                     "--interval",
                     "1s",
                     *([] if digest else ["--notify-only"]),
+                    *(["--agent-mode", "analyze", "--trusted-conversation", "spaces/t"] if analyze else []),
                 )
                 call("baseline")
                 self.assertFalse((root / "turns").exists())
@@ -114,12 +115,12 @@ class DeliveryFlow(unittest.TestCase):
                 prompt = params["input"][0]["text"]
                 self.assertEqual(len(params["clientUserMessageId"]),64)
                 self.assertNotIn(params["clientUserMessageId"],prompt)
-                self.assertIn("No actions authorized",prompt)
+                self.assertIn("Investigate read-only" if analyze else "No actions authorized", prompt)
                 self.assertNotIn("old private", prompt)
                 self.assertNotIn("own text", prompt)
                 self.assertIn("Do not refetch",prompt)
                 if digest:
-                    self.assertEqual(prompt.splitlines()[1:], ["GChat | Team","Sam: first","Jo: مرحبا 👋","Sam: last"])
+                    self.assertEqual(prompt.splitlines()[-4:], ["GChat | Team","Sam: first","Jo: مرحبا 👋","Sam: last"])
                     self.assertNotIn("spaces/t", prompt)
                 else:
                     self.assertIn("spaces/t | 3 new | latest 4", prompt)

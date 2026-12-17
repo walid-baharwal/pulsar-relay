@@ -21,6 +21,10 @@ The agent can use that text directly and look up missing context only when neede
 
 Codex and Claude Code receive [compact notices](docs/destinations.md#agent-notification-format) by default. Use `--notice-format json` for the previous format. Cursor and webhook payloads are unchanged.
 
+## Choose how your agent handles alerts
+
+Codex and Claude Code default to notification only. Use `--agent-mode analyze` for read-only investigation and suggested replies, `act` for work already authorized by the user, or `custom` for a short local instruction. Optionally restrict handling to specific senders or conversations. [Setup and examples](SETUP.md#agent-handling) explain how mixed batches and missing messages are handled.
+
 ## Before you install
 
 Use Python 3.11+ on Linux or macOS. The relay uses Unix file locks. Choose one source and one destination.

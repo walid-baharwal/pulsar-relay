@@ -200,6 +200,7 @@ class ClickUpSource:
                     if self.digest
                     else "",
                     (row.get("content") or "") if self.digest else "",
+                    sender_id=str(row.get("user_id") or ""),
                 )
             )
         return MessagePage(messages, token)

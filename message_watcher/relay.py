@@ -11,6 +11,8 @@ from pathlib import Path
 
 from .cli import _private_lock
 from .config import (
+    AGENT_MODES,
+    validate_handling,
     ConfigError,
     busy_mode,
     codex_threads,
@@ -216,6 +218,25 @@ def setup(path, a):
     # Persist the choice so a future upgrade never widens existing forwarding.
     default_digest = a.destination in {"codex", "cursor", "claude_code"}
     route["digest"] = default_digest if a.digest is None else a.digest
+    if any(
+        v is not None
+        for v in (
+            a.agent_mode,
+            a.agent_instruction,
+            a.trusted_sender,
+            a.trusted_conversation,
+        )
+    ):
+        policy = {"mode": a.agent_mode or "notify"}
+        for key, value in (
+            ("instruction", a.agent_instruction),
+            ("senders", a.trusted_sender),
+            ("conversations", a.trusted_conversation),
+        ):
+            if value is not None:
+                policy[key] = value
+        route["handling"] = policy
+        validate_handling(route, a.source, a.destination)
     if a.wake_token_env:
         route["wake_token_env"] = a.wake_token_env
     config["sources"][name] = source_config(a)
@@ -273,6 +294,11 @@ def preferences(path, a):
                     mode="digest" if r.get("digest") else "counts",
                 )
                 if fields["destination"] in ("codex", "claude_code"):
+                    policy = r.get("handling", {})
+                    fields["agent_mode"] = policy.get("mode", "notify")
+                    for key in ("senders", "conversations"):
+                        if key in policy:
+                            fields["trusted_" + key] = len(policy[key])
                     fields["notice_format"] = cfg["destinations"][r["destination"]].get(
                         "notice_format", "compact"
                     )
@@ -436,6 +462,22 @@ def main(argv=None):
         required=True,
     )
     p.add_argument("--target")
+    p.add_argument(
+        "--agent-mode",
+        choices=AGENT_MODES,
+        help="Agent handling for Codex or Claude Code (default notify)",
+    )
+    p.add_argument("--agent-instruction", help="One short instruction for custom mode")
+    p.add_argument(
+        "--trusted-sender",
+        action="append",
+        help="Exact Google Chat or ClickUp sender ID (repeatable)",
+    )
+    p.add_argument(
+        "--trusted-conversation",
+        action="append",
+        help="Exact conversation ID or GitHub PR URL (repeatable)",
+    )
     p.add_argument(
         "--notice-format",
         choices=["compact", "json"],

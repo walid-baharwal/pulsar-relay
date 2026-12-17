@@ -61,6 +61,68 @@ def busy_mode(dest):
     return mode
 
 
+AGENT_MODES = ("notify", "analyze", "act", "custom")
+
+
+def validate_handling(route, source, destination):
+    if "handling" not in route:
+        return
+    if destination not in ("codex", "claude_code"):
+        raise ConfigError("Agent handling requires Codex or Claude Code.")
+    policy = route["handling"]
+    if not isinstance(policy, dict) or set(policy) - {
+        "mode",
+        "instruction",
+        "senders",
+        "conversations",
+    }:
+        raise ConfigError("Invalid agent handling settings.")
+    mode = policy.get("mode")
+    if mode not in AGENT_MODES:
+        raise ConfigError("Choose notify, analyze, act or custom.")
+    if mode == "custom":
+        text = policy.get("instruction")
+        if (
+            not isinstance(text, str)
+            or not text.strip()
+            or not text.isprintable()
+            or len(text) > 500
+        ):
+            raise ConfigError(
+                "Custom handling needs one printable instruction of at most 500 characters."
+            )
+    elif "instruction" in policy:
+        raise ConfigError("Only custom mode accepts an agent instruction.")
+    if mode != "notify" and not route.get("digest"):
+        raise ConfigError("Agent handling beyond notify requires a message digest.")
+    google = source in ("gchat", "google_chat")
+    for key in ("senders", "conversations"):
+        if key not in policy:
+            continue
+        if mode == "notify":
+            raise ConfigError("Notify mode does not use trust lists.")
+        values = policy[key]
+        if key == "senders":
+            if source == "github":
+                raise ConfigError(
+                    "GitHub handling supports PR URLs, not sender restrictions."
+                )
+            pattern = r"users/[0-9]+" if google else r"[0-9]+"
+        elif source == "github":
+            pattern = r"https://github\.com/[\w.-]+/[\w.-]+/pull/[0-9]+"
+        else:
+            pattern = r"spaces/[\w-]+" if google else r"[\w-]+(?:/[\w-]+)?"
+        if (
+            not isinstance(values, list)
+            or not values
+            or any(
+                not isinstance(v, str) or not re.fullmatch(pattern, v, re.ASCII)
+                for v in values
+            )
+        ):
+            raise ConfigError(f"Use a nonempty list of exact provider IDs for {key}.")
+
+
 def validate(config: dict) -> None:
     if not isinstance(config, dict) or set(config) - {
         "sources",
@@ -87,6 +149,7 @@ def validate(config: dict) -> None:
         if not isinstance(route, dict) or set(route) - {
             "source",
             "destination",
+            "handling",
             "wake_token_env",
             "batch_window",
             "active_hours",
@@ -109,6 +172,7 @@ def validate(config: dict) -> None:
         ):
             raise ConfigError("Unknown destination or provider.")
         busy_mode(dest)
+        validate_handling(route, src["provider"], dest["provider"])
         if "notice_format" in dest and (
             dest["provider"] not in ("codex", "claude_code")
             or dest["notice_format"] not in ("compact", "json")

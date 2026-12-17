@@ -23,6 +23,7 @@ class Message:
     ignored: bool = False
     sender: str = field(default="", repr=False)
     text: str = field(default="", repr=False)
+    sender_id: str = field(default="", repr=False, compare=False)
 
 
 @dataclass(frozen=True)
